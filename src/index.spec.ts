@@ -4,6 +4,8 @@ import { describe, it } from 'node:test';
 import * as root from './index.js';
 
 const ROOT_EXPORTS = [
+  'ANALYTICS_HOST_URL',
+  'ANALYTICS_SCRIPT_PATH',
   'ATTRIBUTION_MAX_AGE_MS',
   'ATTRIBUTION_STORAGE_KEY',
   'ATTRIBUTION_VERSION',
@@ -35,6 +37,7 @@ const ROOT_EXPORTS = [
   'sanitiseLandingPage',
   'sanitiseReferrer',
   'submitLead',
+  'trackEvent',
 ];
 
 describe('public API surface', () => {

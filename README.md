@@ -1,8 +1,8 @@
 # @singleton-sd/analytics-kit
 
-Shared first-touch attribution helper and lead-intake client for Singleton SD
-marketing sites and apps. Install from the public npm registry; no `.npmrc` is
-required.
+Shared first-touch attribution helper, lead-intake client, and Umami init for
+Singleton SD marketing sites and apps. Install from the public npm registry; no
+`.npmrc` is required.
 
 ```sh
 pnpm add @singleton-sd/analytics-kit
@@ -87,9 +87,39 @@ is `website`.
 
 ## `initAnalytics`
 
-`initAnalytics({ websiteId })` is a no-op stub in this version. It does not
-inject a script, fetch a tracker host, or enable session replay or heatmaps.
-A later release will load the official tracker.
+Call `initAnalytics` once per page with the website ID from that site's Umami
+settings. This package does not hard-code a website ID.
+
+```ts
+import { initAnalytics, trackEvent } from '@singleton-sd/analytics-kit';
+
+initAnalytics({ websiteId });
+```
+
+The default host is `https://analytics.singletonsd.com`. Optional `domains` and
+`autoTrack` are written onto the tag only when the caller passes them
+(`autoTrack` defaults to Umami's own true). A second call does not inject a
+second tag.
+
+```ts
+initAnalytics({
+  websiteId,
+  hostUrl: 'https://analytics.singletonsd.com',
+  domains: 'www.example.com,example.com',
+  autoTrack: false,
+});
+```
+
+This injects one `<script defer src="${hostUrl}/script.js" data-website-id="${websiteId}">`.
+It is a no-op when `window` or `document` is missing (SSR) or when `websiteId`
+is empty, and it never throws.
+
+`trackEvent(name, data?)` calls `window.umami.track` when that function exists.
+Otherwise it is a no-op.
+
+Attribution is independent: `initAnalytics` does not capture or overwrite
+first-touch data, and nothing from `ssd:attribution` is sent to Umami. Session
+replay and heatmaps stay off.
 
 ## License
 

@@ -6,6 +6,9 @@ export const UTM_FIELD_MAX = 150;
 export const LANDING_PAGE_MAX = 500;
 export const REFERRER_MAX = 500;
 
+export const ANALYTICS_HOST_URL = 'https://analytics.singletonsd.com';
+export const ANALYTICS_SCRIPT_PATH = '/script.js';
+
 export const LEAD_INTAKE_URL = 'https://api.singletonsd.com/v1/leads';
 export const LEAD_BODY_MAX_BYTES = 16 * 1024;
 export const FETCH_TIMEOUT_MS = 15_000;

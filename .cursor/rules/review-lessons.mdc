@@ -27,7 +27,12 @@ alwaysApply: true
 
 ## `initAnalytics` (`src/init.ts`)
 
-- This slice is a no-op stub: no script tag, no network, no session replay, no heatmaps. The real loader is a later PR.
+- Inject one `<script defer src="${hostUrl}/script.js" data-website-id="${websiteId}">`. Default `hostUrl` is `https://analytics.singletonsd.com`. Do not hard-code a website ID.
+- Add `data-domains` and `data-auto-track` only when the caller passes those options. A second call must not add a second tag.
+- SSR (no `window` / `document`) and empty or missing `websiteId` are no-ops. Never throw.
+- `trackEvent(name, data?)` calls `window.umami.track` only when that function exists; otherwise a no-op.
+- Attribution is independent: do not capture UTMs here, and do not send `ssd:attribution` to Umami. Session replay and heatmaps stay off.
+- Tests must not load the live tracker script.
 
 ## Tests and docs
 

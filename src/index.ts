@@ -1,4 +1,6 @@
 export {
+  ANALYTICS_HOST_URL,
+  ANALYTICS_SCRIPT_PATH,
   ATTRIBUTION_MAX_AGE_MS,
   ATTRIBUTION_STORAGE_KEY,
   ATTRIBUTION_VERSION,
@@ -48,5 +50,5 @@ export type {
   LeadSubmitSuccess,
 } from './leads.js';
 
-export { initAnalytics } from './init.js';
-export type { InitAnalyticsOptions } from './init.js';
+export { initAnalytics, trackEvent } from './init.js';
+export type { InitAnalyticsOptions, TrackEventData } from './init.js';
