@@ -11,7 +11,7 @@ alwaysApply: true
 - Storage key is `ssd:attribution`. Shape includes `v: 1` and `capturedAt` as an ISO 8601 UTC string. Those two stay client-side and must not be posted to `/v1/leads`.
 - Trim, then truncate: `utm*` at 150, `landingPage` and `referrer` at 500. Over-long values are truncated, not rejected. Empty strings are omitted.
 - `referrer` is origin + path only (query and fragment dropped). `landingPage` drops the fragment, the PII strip-list keys (case-insensitive), and any param whose decoded value contains `@`.
-- SSR / missing `window` / missing or throwing `localStorage`: `capture()` and `get()` must not throw; `get()` returns `null`.
+- SSR / missing `window` / missing or throwing `localStorage`: `capture()` and `get()` must not throw; `get()` returns `null`. Default storage must require `window`; never use a server-global `localStorage`.
 
 ## PII strip list (`src/pii.ts`)
 
@@ -33,6 +33,7 @@ alwaysApply: true
 
 - Package defaults, README, and public types stay product-free.
 - Contract fixtures from the GitHub issue must appear with those exact field names (including the first-caller sample URL and POST body). That is an exception to the domain-free kit rule, and only for those fixtures.
+- Fixture reads must pass the capture clock into `get()` / `buildLeadRequest` / `submitLead`. Do not let the wall clock expire a sample `capturedAt`.
 - Public repo: `Closes #N`, no ClickUp references anywhere.
 
 ## Process

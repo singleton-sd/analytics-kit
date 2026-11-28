@@ -148,4 +148,60 @@ describe('attribution capture/get', () => {
     assert.equal(get({ storage: throwing }), null);
     assert.equal(get({ storage: memoryStorage({ [ATTRIBUTION_STORAGE_KEY]: 'not-json' }) }), null);
   });
+
+  it('treats unsupported or invalid metadata as unreadable and replaceable', () => {
+    const now = new Date(SAMPLE_CAPTURED_AT);
+    const href = 'https://www.singletonsd.com/x/?utm_source=fresh';
+    const invalidRecords = [
+      { v: 2, capturedAt: SAMPLE_CAPTURED_AT, utmSource: 'stale' },
+      { v: 1, utmSource: 'stale' },
+      { v: 1, capturedAt: 'not-a-date', utmSource: 'stale' },
+    ];
+    for (const invalid of invalidRecords) {
+      const storage = memoryStorage({
+        [ATTRIBUTION_STORAGE_KEY]: JSON.stringify(invalid),
+      });
+      assert.equal(get({ storage, now }), null);
+      const next = capture({ storage, now, href });
+      assert.equal(next?.utmSource, 'fresh');
+      assert.equal(next?.v, 1);
+      assert.equal(next?.capturedAt, SAMPLE_CAPTURED_AT);
+    }
+  });
+
+  it('ignores server-global localStorage when window is missing', () => {
+    const previousWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+    const previousStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+    const storage = memoryStorage({
+      [ATTRIBUTION_STORAGE_KEY]: JSON.stringify(SAMPLE_STORED_ATTRIBUTION),
+    });
+    Reflect.deleteProperty(globalThis, 'window');
+    Object.defineProperty(globalThis, 'localStorage', {
+      value: storage,
+      configurable: true,
+      writable: true,
+    });
+    try {
+      assert.equal(get(), null);
+      assert.equal(
+        capture({ href: 'https://www.singletonsd.com/x', now: new Date(SAMPLE_CAPTURED_AT) }),
+        null,
+      );
+      assert.equal(
+        storage.getItem(ATTRIBUTION_STORAGE_KEY),
+        JSON.stringify(SAMPLE_STORED_ATTRIBUTION),
+      );
+    } finally {
+      if (previousWindow) {
+        Object.defineProperty(globalThis, 'window', previousWindow);
+      } else {
+        Reflect.deleteProperty(globalThis, 'window');
+      }
+      if (previousStorage) {
+        Object.defineProperty(globalThis, 'localStorage', previousStorage);
+      } else {
+        Reflect.deleteProperty(globalThis, 'localStorage');
+      }
+    }
+  });
 });

@@ -36,7 +36,10 @@ describe('lead-intake client', () => {
       href: SAMPLE_FIRST_TOUCH_HREF,
       referrer: SAMPLE_DOCUMENT_REFERRER,
     });
-    const body = buildLeadRequest(SAMPLE_LEAD_CALLER, { storage });
+    const body = buildLeadRequest(SAMPLE_LEAD_CALLER, {
+      storage,
+      now: new Date(SAMPLE_CAPTURED_AT),
+    });
     assert.deepEqual(body, SAMPLE_LEAD_POST_BODY);
     assert.equal('capturedAt' in body, false);
     assert.equal('v' in body, false);
@@ -55,7 +58,10 @@ describe('lead-intake client', () => {
       href: SAMPLE_FIRST_TOUCH_HREF_WITHOUT_TERM,
       referrer: SAMPLE_DOCUMENT_REFERRER,
     });
-    const body = buildLeadRequest(SAMPLE_LEAD_CALLER, { storage });
+    const body = buildLeadRequest(SAMPLE_LEAD_CALLER, {
+      storage,
+      now: new Date(SAMPLE_CAPTURED_AT),
+    });
     assert.equal('utmTerm' in body, false);
     assert.equal(body.utmSource, 'instagram');
     assert.equal(body.utmMedium, 'social');
@@ -73,7 +79,10 @@ describe('lead-intake client', () => {
       href: SAMPLE_FIRST_TOUCH_HREF,
       referrer: SAMPLE_DOCUMENT_REFERRER,
     });
-    const body = buildLeadRequest(SAMPLE_LEAD_CALLER, { storage });
+    const body = buildLeadRequest(SAMPLE_LEAD_CALLER, {
+      storage,
+      now: new Date(SAMPLE_CAPTURED_AT),
+    });
     for (const key of [
       'utmSource',
       'utmMedium',
@@ -126,7 +135,10 @@ describe('lead-intake client', () => {
       posted = { url: String(url), init: init ?? {} };
       return jsonResponse(202, { id: 'accepted-id' });
     };
-    const result = await submitLead(SAMPLE_LEAD_CALLER, fetchImpl, { storage });
+    const result = await submitLead(SAMPLE_LEAD_CALLER, fetchImpl, {
+      storage,
+      now: new Date(SAMPLE_CAPTURED_AT),
+    });
     assert.deepEqual(result, { ok: true, id: 'accepted-id' });
     assert.equal(posted?.url, LEAD_INTAKE_URL);
     assert.equal(posted?.init.method, 'POST');

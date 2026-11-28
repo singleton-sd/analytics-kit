@@ -60,7 +60,11 @@ function readGlobalReferrer(): string | undefined {
 
 function defaultStorage(): StorageLike | null {
   try {
-    const storage = globalThis.localStorage ?? globalThis.window?.localStorage;
+    const win = globalThis.window;
+    if (win === undefined) {
+      return null;
+    }
+    const storage = win.localStorage;
     if (!storage) {
       return null;
     }
