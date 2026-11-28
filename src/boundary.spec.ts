@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { builtinModules } from 'node:module';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -14,7 +15,10 @@ function importSpecifiersFromSource(source: string): string[] {
   const sideEffect = [...source.matchAll(/(?:^|;)\s*import\s+'([^']+)';/gm)].map(
     (match) => match[1]!,
   );
-  return [...fromImports, ...sideEffect];
+  const dynamicImports = [...source.matchAll(/\bimport\s*\(\s*'([^']+)'\s*\)/g)].map(
+    (match) => match[1]!,
+  );
+  return [...fromImports, ...sideEffect, ...dynamicImports];
 }
 
 function importSpecifiersOf(file: string): string[] {
@@ -79,5 +83,28 @@ describe('public entry point boundary', () => {
     assert.equal(isNodeBuiltin('fs'), true);
     assert.equal(isNodeBuiltin('node:fs'), true);
     assert.equal(isNodeBuiltin('@scope/pkg'), false);
+  });
+
+  it('detects literal dynamic imports of Node built-ins and relative modules', () => {
+    assert.deepEqual(importSpecifiersFromSource("export const load = () => import('node:fs');\n"), [
+      'node:fs',
+    ]);
+    assert.deepEqual(
+      importSpecifiersFromSource("export const load = () => import('./dep.js');\n"),
+      ['./dep.js'],
+    );
+    assert.ok(offendersOf(['node:fs']).includes('node:fs'));
+  });
+
+  it('follows relative dynamic imports when scanning the graph', () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'boundary-'));
+    try {
+      writeFileSync(path.join(dir, 'entry.js'), "export const load = () => import('./dep.js');\n");
+      writeFileSync(path.join(dir, 'dep.js'), "import 'node:fs';\n");
+      const { external } = collectGraph(path.join(dir, 'entry.js'));
+      assert.deepEqual(offendersOf(external), ['node:fs']);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
