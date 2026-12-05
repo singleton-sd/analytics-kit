@@ -70,3 +70,8 @@ pnpm build
   - **Self-review** against `review-lessons.mdc`.
 - Release runs only after a human merge (`.github/workflows/release.yml`).
   Agents never publish.
+
+## Engineering rules
+
+The full agent rules live in https://github.com/singleton-sd/engineering (private); read its `AGENTS.md` first.
+The baseline rule `.cursor/rules/00-baseline.mdc` is a synced copy: edit `templates/00-baseline.mdc` there, not here.
