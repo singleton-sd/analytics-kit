@@ -16,8 +16,8 @@ and `.cursor/rules/review-lessons.mdc` before starting.
   commit message may keep `chore(release): v${version} [skip ci]` only as copied
   from the release flow, to prevent a release loop on main.
 - Agents never add or remove labels.
-- Wait for CodeRabbit's automatic review of each head and never post
-  `@coderabbitai`. For each thread, fix or reply, then resolve, at most 2 rounds.
+- Never post `@coderabbitai`. CodeRabbit is optional: never wait on its review.
+  For each thread, fix or reply, then resolve, at most 2 rounds.
 - Agents never merge, approve or enable auto-merge.
 
 ## Hard limits
