@@ -34,14 +34,19 @@ export function stripPiiQueryParams(href: string): string {
   try {
     const absolute = URL.canParse(href);
     const url = absolute ? new URL(href) : new URL(href, 'https://ssd.invalid');
+    url.password = '';
+    url.username = '';
+    url.hash = '';
     dropPiiSearchParams(url);
     if (absolute) {
       return url.toString();
     }
-    return `${url.pathname}${url.search}${url.hash}`;
+    return `${url.pathname}${url.search}`;
   } catch {
     const queryAt = href.indexOf('?');
-    return queryAt === -1 ? href : href.slice(0, queryAt);
+    const hashAt = href.indexOf('#');
+    const cut = [queryAt, hashAt].filter((index) => index !== -1);
+    return cut.length === 0 ? href : href.slice(0, Math.min(...cut));
   }
 }
 

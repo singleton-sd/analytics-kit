@@ -113,11 +113,11 @@ initAnalytics({
 ```
 
 This injects one `<script defer src="${hostUrl}/script.js" data-website-id="${websiteId}">`
-and a named `data-before-send` hook that strips PII query names from pageview
-`url` and `referrer` (UTMs and other safe params stay). If that hook cannot be
-installed, the tag sets `data-exclude-search` instead. It is a no-op when
-`window` or `document` is missing (SSR) or when `websiteId` is empty, and it
-never throws.
+and a named `data-before-send` hook that strips PII query names, userinfo, and
+the fragment from pageview `url` and `referrer` (UTMs and other safe params
+stay). Hash routing is not tracked. If that hook cannot be installed, the tag
+sets `data-exclude-search` instead. It is a no-op when `window` or `document`
+is missing (SSR) or when `websiteId` is empty, and it never throws.
 
 `trackEvent(name, data?)` calls `window.umami.track` when that function exists.
 Otherwise it is a no-op.

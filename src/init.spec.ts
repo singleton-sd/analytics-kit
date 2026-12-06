@@ -178,6 +178,42 @@ describe('initAnalytics', () => {
     assert.deepEqual(fetchCalls, []);
   });
 
+  it('drops fragment PII from payload url and from the next pageview referrer', () => {
+    const dom = installDom();
+    initAnalytics({ websiteId: WEBSITE_ID });
+    const script = trackerScripts(dom.window.document)[0]!;
+    const hookName = script.getAttribute('data-before-send');
+    assert.ok(hookName);
+    const hook = (dom.window as unknown as Record<string, unknown>)[hookName] as (
+      type: string,
+      payload: Record<string, unknown>,
+    ) => Record<string, unknown>;
+    const result = hook('event', {
+      url: 'https://www.example.com/signup?utm_source=newsletter#access_token=secret&email=a@b.com',
+      referrer: '/prev?utm_source=newsletter#access_token=secret&email=a@b.com',
+    });
+    assert.equal(result.url, 'https://www.example.com/signup?utm_source=newsletter');
+    assert.equal(result.referrer, '/prev?utm_source=newsletter');
+    assert.deepEqual(fetchCalls, []);
+  });
+
+  it('clears userinfo from the pageview url', () => {
+    const dom = installDom();
+    initAnalytics({ websiteId: WEBSITE_ID });
+    const script = trackerScripts(dom.window.document)[0]!;
+    const hookName = script.getAttribute('data-before-send');
+    assert.ok(hookName);
+    const hook = (dom.window as unknown as Record<string, unknown>)[hookName] as (
+      type: string,
+      payload: Record<string, unknown>,
+    ) => Record<string, unknown>;
+    const result = hook('event', {
+      url: 'https://u:pw@www.example.com/signup?utm_source=newsletter',
+    });
+    assert.equal(result.url, 'https://www.example.com/signup?utm_source=newsletter');
+    assert.deepEqual(fetchCalls, []);
+  });
+
   it('registers the before-send hook before the tracker script is appended', () => {
     const dom = installDom();
     const head = dom.window.document.head;

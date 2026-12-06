@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
 import { PII_QUERY_PARAM_STRIP_LIST } from './constants.js';
-import { sanitiseLandingPage, sanitiseReferrer } from './pii.js';
+import { sanitiseLandingPage, sanitiseReferrer, stripPiiQueryParams } from './pii.js';
 
 describe('PII_QUERY_PARAM_STRIP_LIST', () => {
   it('is the exact exported strip list', () => {
@@ -79,6 +79,28 @@ describe('sanitiseLandingPage', () => {
 
   it('drops non-http(s) schemes such as ftp', () => {
     assert.equal(sanitiseLandingPage('ftp://files.example.com/signup'), undefined);
+  });
+});
+
+describe('stripPiiQueryParams', () => {
+  it('drops a fragment that carries access_token and email', () => {
+    assert.equal(
+      stripPiiQueryParams(
+        'https://www.example.com/signup?utm_source=newsletter#access_token=secret&email=a@b.com',
+      ),
+      'https://www.example.com/signup?utm_source=newsletter',
+    );
+    assert.equal(
+      stripPiiQueryParams('/signup?utm_source=newsletter#access_token=secret&email=a@b.com'),
+      '/signup?utm_source=newsletter',
+    );
+  });
+
+  it('clears username and password from an absolute pageview URL', () => {
+    assert.equal(
+      stripPiiQueryParams('https://u:pw@www.example.com/signup?utm_source=newsletter'),
+      'https://www.example.com/signup?utm_source=newsletter',
+    );
   });
 });
 
