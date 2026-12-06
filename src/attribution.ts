@@ -168,11 +168,20 @@ function parseRecord(raw: string): AttributionRecord | null {
     const fields: LeadAttributionFields = {};
     for (const key of strings) {
       const value = record[key];
-      if (typeof value === 'string') {
-        const clipped = clip(value, fieldMax(key));
-        if (clipped) {
-          fields[key] = clipped;
+      if (typeof value !== 'string') {
+        continue;
+      }
+      if (key === 'landingPage') {
+        const sanitised = sanitiseLandingPage(value);
+        const clippedLanding = clip(sanitised, LANDING_PAGE_MAX);
+        if (clippedLanding) {
+          fields[key] = clippedLanding;
         }
+        continue;
+      }
+      const clipped = clip(value, fieldMax(key));
+      if (clipped) {
+        fields[key] = clipped;
       }
     }
     return { v: 1, capturedAt, ...fields };

@@ -1,4 +1,7 @@
 import { ANALYTICS_HOST_URL, ANALYTICS_SCRIPT_PATH } from './constants.js';
+import { stripPiiQueryParams } from './pii.js';
+
+const UMAMI_BEFORE_SEND_NAME = 'ssdAnalyticsKitBeforeSend';
 
 export type InitAnalyticsOptions = {
   websiteId: string;
@@ -68,6 +71,34 @@ function appendTracker(doc: Document, script: HTMLScriptElement): void {
   parent?.appendChild(script);
 }
 
+function umamiBeforeSend(_type: unknown, payload: unknown): unknown {
+  try {
+    if (!payload || typeof payload !== 'object') {
+      return payload;
+    }
+    const next: Record<string, unknown> = { ...(payload as Record<string, unknown>) };
+    if (typeof next.url === 'string') {
+      next.url = stripPiiQueryParams(next.url);
+    }
+    if (typeof next.referrer === 'string') {
+      next.referrer = stripPiiQueryParams(next.referrer);
+    }
+    return next;
+  } catch {
+    return payload;
+  }
+}
+
+function installUmamiBeforeSend(win: AnalyticsWindow): boolean {
+  try {
+    const target = win as unknown as Record<string, unknown>;
+    target[UMAMI_BEFORE_SEND_NAME] = umamiBeforeSend;
+    return typeof target[UMAMI_BEFORE_SEND_NAME] === 'function';
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Inject the official Umami tracker once per page. SSR, empty `websiteId`, and a
  * second call are no-ops. Never throws. Does not read or write attribution.
@@ -87,11 +118,18 @@ export function initAnalytics(options: InitAnalyticsOptions): void {
       return;
     }
 
+    const hookInstalled = installUmamiBeforeSend(win);
     const src = trackerSrc(options.hostUrl);
     const script = doc.createElement('script');
     script.defer = true;
     script.setAttribute('src', src);
     script.setAttribute('data-website-id', websiteId);
+    if (hookInstalled) {
+      script.setAttribute('data-before-send', UMAMI_BEFORE_SEND_NAME);
+    } else {
+      script.setAttribute('data-exclude-search', 'true');
+      script.setAttribute('data-exclude-hash', 'true');
+    }
 
     const domains = presentText(options.domains);
     if (domains !== undefined) {
