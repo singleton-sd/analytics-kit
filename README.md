@@ -98,8 +98,9 @@ import { initAnalytics, trackEvent } from '@singleton-sd/analytics-kit';
 initAnalytics({ websiteId });
 ```
 
-The default host is `https://analytics.singletonsd.com`. Optional `domains` and
-`autoTrack` are written onto the tag only when the caller passes them
+The default host is `https://analytics.singletonsd.com`. Optional `hostUrl` must
+serve Umami tracker **v2.18.0 or later** (`data-before-send`). Optional `domains`
+and `autoTrack` are written onto the tag only when the caller passes them
 (`autoTrack` defaults to Umami's own true). A second call does not inject a
 second tag.
 
@@ -116,8 +117,9 @@ This injects one `<script defer src="${hostUrl}/script.js" data-website-id="${we
 and a named `data-before-send` hook that strips PII query names, userinfo, and
 the fragment from pageview `url` and `referrer` (UTMs and other safe params
 stay). Hash routing is not tracked. If that hook cannot be installed, the tag
-sets `data-exclude-search` instead. It is a no-op when `window` or `document`
-is missing (SSR) or when `websiteId` is empty, and it never throws.
+sets `data-exclude-search` and `data-exclude-hash` instead. It is a no-op when
+`window` or `document` is missing (SSR) or when `websiteId` is empty, and it
+never throws.
 
 `trackEvent(name, data?)` calls `window.umami.track` when that function exists.
 Otherwise it is a no-op.

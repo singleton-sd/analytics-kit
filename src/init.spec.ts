@@ -239,12 +239,13 @@ describe('initAnalytics', () => {
     assert.deepEqual(fetchCalls, []);
   });
 
-  it('falls back to data-exclude-search when the before-send hook cannot be installed', () => {
+  it('falls back to data-exclude-search and data-exclude-hash when the before-send hook cannot be installed', () => {
     const dom = installDom();
     Object.preventExtensions(dom.window);
     initAnalytics({ websiteId: WEBSITE_ID });
     const script = trackerScripts(dom.window.document)[0]!;
     assert.equal(script.getAttribute('data-exclude-search'), 'true');
+    assert.equal(script.getAttribute('data-exclude-hash'), 'true');
     assert.equal(script.hasAttribute('data-before-send'), false);
     assert.deepEqual(fetchCalls, []);
   });

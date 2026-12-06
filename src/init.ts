@@ -128,6 +128,7 @@ export function initAnalytics(options: InitAnalyticsOptions): void {
       script.setAttribute('data-before-send', UMAMI_BEFORE_SEND_NAME);
     } else {
       script.setAttribute('data-exclude-search', 'true');
+      script.setAttribute('data-exclude-hash', 'true');
     }
 
     const domains = presentText(options.domains);
