@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.2.3](https://github.com/singleton-sd/analytics-kit/compare/0.2.2...0.2.3) (2026-12-06)
+
+### Bug Fixes
+
+* make clip() surrogate-safe so lead intake accepts emoji UTMs ([001a3bd](https://github.com/singleton-sd/analytics-kit/commit/001a3bdda6733922f021474f19dcc9af282992e5))
+
 ## [0.2.2](https://github.com/singleton-sd/analytics-kit/compare/0.2.1...0.2.2) (2026-12-06)
 
 ### Bug Fixes
