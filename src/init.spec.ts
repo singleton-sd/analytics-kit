@@ -153,6 +153,66 @@ describe('initAnalytics', () => {
     assert.doesNotThrow(() => initAnalytics({ websiteId: WEBSITE_ID }));
   });
 
+  it('strips PII query params from payload url and referrer and keeps utm_source', () => {
+    const dom = installDom();
+    initAnalytics({ websiteId: WEBSITE_ID });
+    const script = trackerScripts(dom.window.document)[0]!;
+    const hookName = script.getAttribute('data-before-send');
+    assert.ok(hookName);
+    assert.equal(script.hasAttribute('data-exclude-search'), false);
+    const hook = (dom.window as unknown as Record<string, unknown>)[hookName];
+    assert.equal(typeof hook, 'function');
+    const result = (
+      hook as (type: string, payload: Record<string, unknown>) => Record<string, unknown>
+    )('event', {
+      website: WEBSITE_ID,
+      hostname: 'www.example.com',
+      url: 'https://www.example.com/signup?email=alex.taylor@example.com&name=Alex&phone=%2B15555550100&utm_source=newsletter',
+      referrer:
+        'https://ads.example.com/c?email=sam.lee@example.com&name=Sam&phone=5550100&utm_source=newsletter',
+    });
+    assert.equal(result.url, 'https://www.example.com/signup?utm_source=newsletter');
+    assert.equal(result.referrer, 'https://ads.example.com/c?utm_source=newsletter');
+    assert.equal(result.website, WEBSITE_ID);
+    assert.equal(result.hostname, 'www.example.com');
+    assert.deepEqual(fetchCalls, []);
+  });
+
+  it('registers the before-send hook before the tracker script is appended', () => {
+    const dom = installDom();
+    const head = dom.window.document.head;
+    const originalAppend = head.appendChild.bind(head);
+    let hookAtAppend: unknown;
+    let hookNameAtAppend: string | null = null;
+    head.appendChild = ((node: Node) => {
+      if (
+        node.nodeName === 'SCRIPT' &&
+        (node as HTMLScriptElement).hasAttribute('data-website-id')
+      ) {
+        hookNameAtAppend = (node as HTMLScriptElement).getAttribute('data-before-send');
+        hookAtAppend =
+          hookNameAtAppend === null
+            ? undefined
+            : (dom.window as unknown as Record<string, unknown>)[hookNameAtAppend];
+      }
+      return originalAppend(node);
+    }) as typeof head.appendChild;
+    initAnalytics({ websiteId: WEBSITE_ID });
+    assert.ok(hookNameAtAppend);
+    assert.equal(typeof hookAtAppend, 'function');
+    assert.deepEqual(fetchCalls, []);
+  });
+
+  it('falls back to data-exclude-search when the before-send hook cannot be installed', () => {
+    const dom = installDom();
+    Object.preventExtensions(dom.window);
+    initAnalytics({ websiteId: WEBSITE_ID });
+    const script = trackerScripts(dom.window.document)[0]!;
+    assert.equal(script.getAttribute('data-exclude-search'), 'true');
+    assert.equal(script.hasAttribute('data-before-send'), false);
+    assert.deepEqual(fetchCalls, []);
+  });
+
   it('does not read or write first-touch attribution', () => {
     const dom = installDom();
     const stored = JSON.stringify({ v: 1, utmSource: 'keep' });

@@ -122,6 +122,41 @@ describe('attribution capture/get', () => {
     assert.equal(stored && 'utmTerm' in stored, false);
   });
 
+  it('re-sanitises a stored landingPage with userinfo and PII params on get', () => {
+    const now = new Date(SAMPLE_CAPTURED_AT);
+    const storage = memoryStorage({
+      [ATTRIBUTION_STORAGE_KEY]: JSON.stringify({
+        v: 1,
+        capturedAt: SAMPLE_CAPTURED_AT,
+        utmSource: 'newsletter',
+        landingPage:
+          'https://user:secret@www.example.com/signup/?utm_source=newsletter&email=alex.taylor@example.com',
+      }),
+    });
+    const record = get({ storage, now });
+    assert.equal(record?.landingPage, 'https://www.example.com/signup/?utm_source=newsletter');
+    assert.equal(record?.utmSource, 'newsletter');
+    assert.equal(record?.capturedAt, SAMPLE_CAPTURED_AT);
+  });
+
+  it('omits a stored javascript: landingPage on get and keeps other fields', () => {
+    const now = new Date(SAMPLE_CAPTURED_AT);
+    const storage = memoryStorage({
+      [ATTRIBUTION_STORAGE_KEY]: JSON.stringify({
+        v: 1,
+        capturedAt: SAMPLE_CAPTURED_AT,
+        utmSource: 'newsletter',
+        landingPage: 'javascript:alert(1)',
+        referrer: 'https://www.example.com/from',
+      }),
+    });
+    const record = get({ storage, now });
+    assert.ok(record);
+    assert.equal('landingPage' in record, false);
+    assert.equal(record.referrer, 'https://www.example.com/from');
+    assert.equal(record.utmSource, 'newsletter');
+  });
+
   it('does not throw and get() is null without window or storage', () => {
     assert.doesNotThrow(() => capture());
     assert.doesNotThrow(() => get());

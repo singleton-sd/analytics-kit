@@ -23,6 +23,28 @@ function dropPiiSearchParams(url: URL): void {
   }
 }
 
+function isHttpOrHttps(url: URL): boolean {
+  return url.protocol === 'http:' || url.protocol === 'https:';
+}
+
+export function stripPiiQueryParams(href: string): string {
+  if (!href) {
+    return href;
+  }
+  try {
+    const absolute = URL.canParse(href);
+    const url = absolute ? new URL(href) : new URL(href, 'https://ssd.invalid');
+    dropPiiSearchParams(url);
+    if (absolute) {
+      return url.toString();
+    }
+    return `${url.pathname}${url.search}${url.hash}`;
+  } catch {
+    const queryAt = href.indexOf('?');
+    return queryAt === -1 ? href : href.slice(0, queryAt);
+  }
+}
+
 export function sanitiseLandingPage(href: string): string | undefined {
   const trimmed = href.trim();
   if (!trimmed) {
@@ -30,6 +52,11 @@ export function sanitiseLandingPage(href: string): string | undefined {
   }
   try {
     const url = new URL(trimmed);
+    if (!isHttpOrHttps(url)) {
+      return undefined;
+    }
+    url.password = '';
+    url.username = '';
     url.hash = '';
     dropPiiSearchParams(url);
     return url.toString();

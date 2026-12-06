@@ -44,8 +44,10 @@ camelCase (`utmSource`). Values are trimmed, then truncated (`utm*` 150,
 `""`.
 
 `referrer` is origin + path only. `landingPage` keeps its query string after
-dropping the fragment, a fixed PII parameter strip list, and any parameter
-whose decoded value contains `@`. The strip list is exported as
+dropping userinfo, the fragment, a fixed PII parameter strip list, and any
+parameter whose decoded value contains `@`. Only `http` and `https` URLs are
+kept. `get()` re-sanitises a stored `landingPage` so records written by older
+versions are cleaned on read. The strip list is exported as
 `PII_QUERY_PARAM_STRIP_LIST`.
 
 `capture()` and `get()` do not throw when `window` or `localStorage` is missing
@@ -110,9 +112,12 @@ initAnalytics({
 });
 ```
 
-This injects one `<script defer src="${hostUrl}/script.js" data-website-id="${websiteId}">`.
-It is a no-op when `window` or `document` is missing (SSR) or when `websiteId`
-is empty, and it never throws.
+This injects one `<script defer src="${hostUrl}/script.js" data-website-id="${websiteId}">`
+and a named `data-before-send` hook that strips PII query names from pageview
+`url` and `referrer` (UTMs and other safe params stay). If that hook cannot be
+installed, the tag sets `data-exclude-search` instead. It is a no-op when
+`window` or `document` is missing (SSR) or when `websiteId` is empty, and it
+never throws.
 
 `trackEvent(name, data?)` calls `window.umami.track` when that function exists.
 Otherwise it is a no-op.

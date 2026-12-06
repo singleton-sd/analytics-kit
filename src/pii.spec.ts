@@ -51,6 +51,35 @@ describe('sanitiseLandingPage', () => {
     const href = 'https://www.singletonsd.com/?Api_Key=secret&utm_medium=social';
     assert.equal(sanitiseLandingPage(href), 'https://www.singletonsd.com/?utm_medium=social');
   });
+
+  it('clears username and password from the stored URL', () => {
+    assert.equal(
+      sanitiseLandingPage(
+        'https://user:secret@www.example.com/signup/?utm_source=newsletter&email=alex.taylor@example.com',
+      ),
+      'https://www.example.com/signup/?utm_source=newsletter',
+    );
+  });
+
+  it('keeps http and https URLs', () => {
+    assert.equal(
+      sanitiseLandingPage('http://www.example.com/signup/?utm_source=newsletter'),
+      'http://www.example.com/signup/?utm_source=newsletter',
+    );
+    assert.equal(
+      sanitiseLandingPage('https://www.example.com/signup/?utm_source=newsletter'),
+      'https://www.example.com/signup/?utm_source=newsletter',
+    );
+  });
+
+  it('drops javascript: and data: URLs', () => {
+    assert.equal(sanitiseLandingPage('javascript:alert(1)'), undefined);
+    assert.equal(sanitiseLandingPage('data:text/html,hello'), undefined);
+  });
+
+  it('drops non-http(s) schemes such as ftp', () => {
+    assert.equal(sanitiseLandingPage('ftp://files.example.com/signup'), undefined);
+  });
 });
 
 describe('sanitiseReferrer', () => {
