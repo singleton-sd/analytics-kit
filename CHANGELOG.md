@@ -1,5 +1,7 @@
 # Changelog
 
+## [0.2.1](https://github.com/singleton-sd/analytics-kit/compare/0.2.0...0.2.1) (2026-12-06)
+
 ## 0.2.0 (2026-11-28)
 
 ### Features
