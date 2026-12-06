@@ -40,8 +40,11 @@ Storage key: `ssd:attribution`. Shape:
 
 URL query names are snake_case (`utm_source`); stored and posted fields are
 camelCase (`utmSource`). Values are trimmed, then truncated (`utm*` 150,
-`landingPage` / `referrer` 500). Empty values are omitted rather than sent as
-`""`.
+`landingPage` / `referrer` 500) in UTF-16 code units. A cut that would split a
+surrogate pair, and any lone surrogates already in the value, are replaced with
+U+FFFD so JSON posted to `/v1/leads` stays well-formed. Empty values are omitted
+rather than sent as `""`. `get()` re-clips stored fields so a lone surrogate
+written by an older version is replaced on read.
 
 `referrer` is origin + path only. `landingPage` keeps its query string after
 dropping userinfo, the fragment, a fixed PII parameter strip list, and any

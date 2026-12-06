@@ -19,6 +19,9 @@ import { memoryStorage } from './memory-storage.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
+/** Unpaired UTF-16 surrogate: high not followed by low, or low not preceded by high. */
+const UNPAIRED_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
+
 describe('attribution capture/get', () => {
   it('stores the first-touch sample under ssd:attribution', () => {
     const storage = memoryStorage();
@@ -137,6 +140,27 @@ describe('attribution capture/get', () => {
     assert.equal(record?.landingPage, 'https://www.example.com/signup/?utm_source=newsletter');
     assert.equal(record?.utmSource, 'newsletter');
     assert.equal(record?.capturedAt, SAMPLE_CAPTURED_AT);
+  });
+
+  it('heals a stored utmSource that ends on a lone high surrogate', () => {
+    const now = new Date(SAMPLE_CAPTURED_AT);
+    const poisoned = `${'n'.repeat(UTM_FIELD_MAX - 1)}\uD83D`;
+    assert.equal(UNPAIRED_SURROGATE.test(poisoned), true);
+    const storage = memoryStorage({
+      [ATTRIBUTION_STORAGE_KEY]: JSON.stringify({
+        v: 1,
+        capturedAt: SAMPLE_CAPTURED_AT,
+        utmSource: poisoned,
+        landingPage: 'https://www.example.com/signup',
+      }),
+    });
+    const record = get({ storage, now });
+    assert.ok(record?.utmSource);
+    assert.equal(UNPAIRED_SURROGATE.test(record.utmSource), false);
+    assert.ok(record.utmSource.length <= UTM_FIELD_MAX);
+    assert.equal(record.utmSource.startsWith('n'.repeat(UTM_FIELD_MAX - 1)), true);
+    assert.equal(record.capturedAt, SAMPLE_CAPTURED_AT);
+    assert.equal(record.landingPage, 'https://www.example.com/signup');
   });
 
   it('omits a stored javascript: landingPage on get and keeps other fields', () => {

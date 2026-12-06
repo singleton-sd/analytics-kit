@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { ATTRIBUTION_STORAGE_KEY, LEAD_INTAKE_URL } from './constants.js';
+import { ATTRIBUTION_STORAGE_KEY, LEAD_INTAKE_URL, UTM_FIELD_MAX } from './constants.js';
 import { capture } from './attribution.js';
 import {
   SAMPLE_CAPTURED_AT,
@@ -25,6 +25,20 @@ function jsonResponse(status: number, body: unknown = { id: 'job-1' }): Response
     status,
     headers: { 'content-type': 'application/json' },
   });
+}
+
+/** Unpaired UTF-16 surrogate: high not followed by low, or low not preceded by high. */
+const UNPAIRED_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
+
+function assertNoUnpairedSurrogates(body: LeadRequestBody): void {
+  for (const value of Object.values(body)) {
+    if (typeof value === 'string') {
+      assert.equal(UNPAIRED_SURROGATE.test(value), false, JSON.stringify(value));
+    }
+  }
+  const json = JSON.stringify(body);
+  assert.equal(new TextDecoder().decode(new TextEncoder().encode(json)), json);
+  assert.deepEqual(JSON.parse(json), body);
 }
 
 describe('lead-intake client', () => {
@@ -147,6 +161,30 @@ describe('lead-intake client', () => {
     assert.equal(headers.get('content-type'), 'application/json');
     const parsed = JSON.parse(String(posted?.init.body)) as LeadRequestBody;
     assert.deepEqual(parsed, SAMPLE_LEAD_POST_BODY);
+  });
+
+  it('emits no unpaired surrogates in buildLeadRequest JSON', () => {
+    const poisonedUtm = `${'s'.repeat(UTM_FIELD_MAX - 1)}\uD83D`;
+    const storage = memoryStorage({
+      [ATTRIBUTION_STORAGE_KEY]: JSON.stringify({
+        v: 1,
+        capturedAt: SAMPLE_CAPTURED_AT,
+        utmSource: poisonedUtm,
+        landingPage: 'https://www.example.com/signup',
+      }),
+    });
+    const body = buildLeadRequest(
+      {
+        ...SAMPLE_LEAD_CALLER,
+        name: `Alex\uD83D`,
+        message: `hello\uDE00`,
+      },
+      { storage, now: new Date(SAMPLE_CAPTURED_AT) },
+    );
+    assert.ok(body.utmSource);
+    assert.equal(body.utmSource.startsWith('s'.repeat(UTM_FIELD_MAX - 1)), true);
+    assert.equal(body.name.startsWith('Alex'), true);
+    assertNoUnpairedSurrogates(body);
   });
 
   it('maps generic HTTP and network failures', async () => {
