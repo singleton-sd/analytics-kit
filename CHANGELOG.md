@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.2.2](https://github.com/singleton-sd/analytics-kit/compare/0.2.1...0.2.2) (2026-12-06)
+
+### Bug Fixes
+
+* drop Umami pageview fragment and userinfo ([602a3ea](https://github.com/singleton-sd/analytics-kit/commit/602a3ead852bec5dc22a2f18ee845e64d6b47d96))
+* exclude hash on Umami fallback and document v2.18 ([1fe08c8](https://github.com/singleton-sd/analytics-kit/commit/1fe08c83500b49db72cd6fb8fe544fd7d6e6cdd1))
+* strip PII from Umami pageviews and landingPage userinfo ([c5a4148](https://github.com/singleton-sd/analytics-kit/commit/c5a41481728ff0373af0a6cf5fccb8ed344b30b6))
+
 ## [0.2.1](https://github.com/singleton-sd/analytics-kit/compare/0.2.0...0.2.1) (2026-12-06)
 
 ## 0.2.0 (2026-11-28)

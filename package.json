@@ -1,6 +1,6 @@
 {
   "name": "@singleton-sd/analytics-kit",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "Shared first-touch attribution helper, lead-intake client, and Umami init.",
   "license": "SEE LICENSE IN LICENSE",
   "type": "module",
