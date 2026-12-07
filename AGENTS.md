@@ -30,7 +30,8 @@ and `.cursor/rules/review-lessons.mdc` before starting.
   only after a human merge to `main`.
 - Do not fetch `https://analytics.singletonsd.com` or POST to
   `https://api.singletonsd.com/v1/leads` from CI, tests, or the agent. Tests
-  must not load the live tracker script.
+  must not load the live tracker script. Tests must not contact the real Faro
+  collector (`*.grafana.net`).
 - Do not wire callers (marketing sites or apps). Do not hardcode a product as a
   package default.
 - Framework-agnostic library core: no React, no Astro.
@@ -48,6 +49,12 @@ and `.cursor/rules/review-lessons.mdc` before starting.
   deferred Umami `script.js` tag. SSR / empty `websiteId` / a second call are
   no-ops. `trackEvent` calls `window.umami.track` only when it exists.
   Attribution is independent of Umami.
+- Faro failure reporting: `configureFaroReporting({ collectorUrl, appName,
+productionHostnames })` then `reportApiCallFailed` /
+  `reportFlowFailed` / `fetchWithFailureReporting`. No collector, app name, or
+  hostname default. `kind` is `network | rate_limit | validation | server |
+turnstile`. `page` is a label, never `test` from the library. Lazy-load Faro
+  on the first failure; never throw; never expose `window.faro`.
 
 ## Verify
 

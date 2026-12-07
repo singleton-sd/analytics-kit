@@ -131,6 +131,189 @@ Attribution is independent: `initAnalytics` does not capture or overwrite
 first-touch data, and nothing from `ssd:attribution` is sent to Umami. Session
 replay and heatmaps stay off.
 
+## Failure reporting (Faro)
+
+Call `configureFaroReporting` once per app with the collector URL, app name, and
+production hostnames from that app. This package does not default a collector,
+app name, or hostname. Blank `collectorUrl` or `appName` disables reporting
+without throwing. The call is synchronous and does not load the Faro SDK.
+
+```ts
+import {
+  configureFaroReporting,
+  fetchWithFailureReporting,
+  reportApiCallFailed,
+  reportFlowFailed,
+  reportFormSubmitFailed,
+  createTurnstileFailureGate,
+} from '@singleton-sd/analytics-kit';
+
+configureFaroReporting({
+  collectorUrl: 'https://faro.example.invalid/collect/test',
+  appName: 'example-app',
+  productionHostnames: ['www.example.invalid'],
+  defaultPage: 'example-form', // optional; defaults to 'unknown'; never 'test'
+});
+```
+
+`configureFaroReporting` is idempotent: a second call with the same values is a
+no-op. A different value replaces the config only if the SDK has not been
+initialised yet. Reporting before configuration is a silent no-op. The public
+surface never throws.
+
+### Event contract
+
+On a failed API call:
+
+```ts
+reportApiCallFailed('server', 500, '/v1/things/:id', 'example-form');
+// pushEvent('api_call_failed', { kind, page, status, endpoint })
+```
+
+On a named flow (for example a waitlist or contact submit):
+
+```ts
+reportFlowFailed('waitlist_submit', { kind: 'network', page: 'example-form', status: 0 });
+// pushEvent('waitlist_submit_failed', { kind, page, status })
+
+reportFormSubmitFailed('contact', { kind: 'validation', page: 'example-form', status: 422 });
+// pushEvent('contact_submit_failed', { kind, page, status })
+```
+
+- `kind` is exactly one of `network | rate_limit | validation | server | turnstile`.
+- `page` is a stable low-cardinality label, never a URL. The value `test` is
+  reserved for alert tests; this library never invents it.
+- `status` is always sent as a string. Use `'0'` when there is no response.
+- `endpoint` is a route template only (see `sanitiseEndpointTemplate`).
+- Attribute objects are built from scratch. Extra caller keys never leak.
+- `flow` must match `/^[a-z][a-z0-9_]{0,62}$/` and must not already end in
+  `_failed`; an invalid flow is dropped silently.
+- One event per failed attempt. Retries are separate attempts. Client-side
+  validation that never sent a request must not report.
+
+Using `fetchWithFailureReporting` and `reportFormSubmitFailed` together on the
+same form POST emits two events by design (`api_call_failed` plus
+`<flow>_failed`). Each consumer chooses whether to send both.
+
+### Mapping
+
+```ts
+import { mapStatusToKind, mapFetchErrorToFailure } from '@singleton-sd/analytics-kit';
+
+mapStatusToKind(0); // 'network'
+mapStatusToKind(429); // 'rate_limit'
+mapStatusToKind(400); // 'validation' (also 413, 422)
+mapStatusToKind(403, 'turnstile_failed'); // 'turnstile'
+mapStatusToKind(403, 'origin_not_allowed'); // 'server'
+mapStatusToKind(500); // 'server'
+
+mapFetchErrorToFailure(new TypeError('Failed to fetch')); // { kind: 'network', status: 0 }
+mapFetchErrorToFailure(new DOMException('Aborted', 'AbortError')); // null (caller cancel)
+mapFetchErrorToFailure(new DOMException('Timeout', 'TimeoutError')); // { kind: 'network', status: 0 }
+```
+
+A caller-initiated or navigation `AbortError` is not reported. Timeouts
+(`TimeoutError`, `AbortSignal.timeout`, or `{ timedOut: true }`) report as
+`network` / `0`.
+
+### Fetch wrapper
+
+```ts
+const response = await fetchWithFailureReporting(url, init, {
+  endpoint: '/v1/things/:id',
+  page: 'example-form',
+});
+```
+
+The wrapper returns the original `Response` or rethrows the original rejection.
+It reports `api_call_failed` once per failed attempt. 2xx (including 202) and
+opaque responses report nothing. For HTTP 403 it clones the body to read
+`error` and does not consume the caller's response.
+
+### Endpoint sanitiser
+
+```ts
+sanitiseEndpointTemplate(
+  'https://api.example.invalid/v1/users/7f9c2b1e-3d4a-4e5f-8a9b-0c1d2e3f4a5b/orders?token=abc',
+);
+// '/v1/users/:id/orders'
+```
+
+Origin, userinfo, query, and fragment are dropped. `:param` and `{param}`
+placeholders are kept. Segments that look like ids (digits, UUID, long hex,
+base64url-ish, or containing `@`) become `:id`. Output is clipped to 100
+characters. Unparseable input becomes `'/'`.
+
+### Environment
+
+```ts
+resolveFaroEnvironment({
+  hostname: location.hostname,
+  pathname: location.pathname,
+  productionHostnames: ['www.example.invalid'],
+});
+```
+
+- `isProductionBuild === false` → `dev`
+- `localhost`, `*.localhost`, `127.0.0.1`, `[::1]` / `::1`, `0.0.0.0`, or a
+  missing hostname → `dev`
+- pathname starting with `/pr-preview/` → `preview`
+- hostname in `productionHostnames` (case-insensitive exact match) → `production`
+- any other hostname → `preview`
+
+An empty allowlist never yields `production`. Init also forces `dev` when
+`NODE_ENV` is `test` or the process is the Node test runner, so tests cannot
+report production. Init reads `globalThis.location` defensively (SSR → `dev`).
+
+### Turnstile gate
+
+Framework-agnostic. The consumer wires `onFailure` to
+`reportFormSubmitFailed` or `reportApiCallFailed`. Widget expiry or error
+before `beginAttempt()` (user still typing, or client-side validation failed)
+reports nothing. `settle()` after a POST clears eligibility.
+
+```ts
+const gate = createTurnstileFailureGate({
+  onFailure: (failure) => {
+    reportFormSubmitFailed('waitlist', { ...failure, page: 'example-form' });
+  },
+});
+
+const unwatch = gate.watchScript(turnstileScriptElement); // script-load / ad blocker
+
+function onSubmit() {
+  gate.settle();
+  if (!clientValid) return;
+  if (!gate.beginAttempt()) return; // script already failed; do not POST
+  fetchWithFailureReporting(url, init, { endpoint: '/v1/leads', page: 'example-form' }).finally(
+    () => {
+      gate.settle();
+    },
+  );
+}
+```
+
+`onScriptLoadError` remembers a blocked script and reports once when a later
+`beginAttempt()` happens. It never reports on page load.
+
+### Lazy loading and bundle budget
+
+The Faro SDK is loaded on the first failure that has a valid config, via
+`@grafana/faro-core` plus `SessionInstrumentation`, `FetchTransport`, and
+`createPageMeta` only. Auto-instrumentation stays off. The lazy chunk is kept
+at or under 25 KB gzip. Importing `reportApiCallFailed` does not pull Faro into
+the eager graph. `window.faro` is never exposed.
+
+`@grafana/faro-core` 2.16.0 depends on `@opentelemetry/api` `^1.9.0`. Downstream
+OTEL packages want `<1.10.0`, so this repo pins `@opentelemetry/api` to `1.9.0`
+via `overrides` in `pnpm-workspace.yaml`. pnpm 11 ignores a `package.json`
+`pnpm.overrides` field.
+
+Session instrumentation is required by the collector (payloads without a
+session id are rejected). A first failure therefore also produces one
+`session_start` event from the SDK. That event is upstream behaviour and is not
+suppressed.
+
 ## License
 
 Proprietary. See `LICENSE`.

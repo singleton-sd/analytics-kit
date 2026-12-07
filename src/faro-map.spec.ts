@@ -1,0 +1,107 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+
+import { mapFetchErrorToFailure, mapStatusToKind, sanitiseEndpointTemplate } from './faro-map.js';
+
+describe('mapStatusToKind', () => {
+  const cases: Array<[number, string | undefined, ReturnType<typeof mapStatusToKind>]> = [
+    [0, undefined, 'network'],
+    [429, undefined, 'rate_limit'],
+    [400, undefined, 'validation'],
+    [413, undefined, 'validation'],
+    [422, undefined, 'validation'],
+    [403, 'turnstile_failed', 'turnstile'],
+    [403, 'origin_not_allowed', 'server'],
+    [403, undefined, 'server'],
+    [401, undefined, 'server'],
+    [404, undefined, 'server'],
+    [415, undefined, 'server'],
+    [500, undefined, 'server'],
+    [502, undefined, 'server'],
+    [503, undefined, 'server'],
+    [301, undefined, 'server'],
+  ];
+
+  for (const [status, code, kind] of cases) {
+    it(`maps ${status}${code ? ` ${code}` : ''} to ${kind}`, () => {
+      assert.equal(mapStatusToKind(status, code), kind);
+    });
+  }
+});
+
+describe('mapFetchErrorToFailure', () => {
+  it('maps TypeError to network/0', () => {
+    assert.deepEqual(mapFetchErrorToFailure(new TypeError('Failed to fetch')), {
+      kind: 'network',
+      status: 0,
+    });
+  });
+
+  it('maps an arbitrary value to network/0', () => {
+    assert.deepEqual(mapFetchErrorToFailure('offline'), { kind: 'network', status: 0 });
+  });
+
+  it('does not report a caller-initiated AbortError', () => {
+    assert.equal(mapFetchErrorToFailure(new DOMException('Aborted', 'AbortError')), null);
+  });
+
+  it('maps TimeoutError to network/0', () => {
+    assert.deepEqual(mapFetchErrorToFailure(new DOMException('Timeout', 'TimeoutError')), {
+      kind: 'network',
+      status: 0,
+    });
+  });
+
+  it('maps timedOut: true to network/0 even when the error is AbortError', () => {
+    assert.deepEqual(
+      mapFetchErrorToFailure(new DOMException('Aborted', 'AbortError'), { timedOut: true }),
+      { kind: 'network', status: 0 },
+    );
+  });
+
+  it('maps AbortError caused by TimeoutError to network/0', () => {
+    const error = new DOMException('Aborted', 'AbortError');
+    Object.defineProperty(error, 'cause', {
+      value: new DOMException('Timeout', 'TimeoutError'),
+    });
+    assert.deepEqual(mapFetchErrorToFailure(error), { kind: 'network', status: 0 });
+  });
+});
+
+describe('sanitiseEndpointTemplate', () => {
+  it('drops origin, query, fragment and numeric ids', () => {
+    assert.equal(
+      sanitiseEndpointTemplate('/v1/leads/123456?email=a@example.com#x'),
+      '/v1/leads/:id',
+    );
+  });
+
+  it('sanitises a full URL with a UUID segment', () => {
+    assert.equal(
+      sanitiseEndpointTemplate(
+        'https://api.example.invalid/v1/users/7f9c2b1e-3d4a-4e5f-8a9b-0c1d2e3f4a5b/orders?token=abc',
+      ),
+      '/v1/users/:id/orders',
+    );
+  });
+
+  it('replaces encoded email segments', () => {
+    assert.equal(sanitiseEndpointTemplate('/v1/users/a%40example.com'), '/v1/users/:id');
+  });
+
+  it('keeps :param and {param} placeholders', () => {
+    assert.equal(sanitiseEndpointTemplate('/v1/users/:id/orders'), '/v1/users/:id/orders');
+    assert.equal(sanitiseEndpointTemplate('/v1/users/{id}/orders'), '/v1/users/{id}/orders');
+  });
+
+  it('returns / for unparseable input', () => {
+    assert.equal(sanitiseEndpointTemplate('https://['), '/');
+    assert.equal(sanitiseEndpointTemplate(''), '/');
+  });
+
+  it('clips to 100 characters', () => {
+    const long = `/v1/${'a'.repeat(120)}`;
+    const sanitised = sanitiseEndpointTemplate(long);
+    assert.ok(sanitised.length <= 100);
+  });
+});
