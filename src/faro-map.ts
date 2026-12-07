@@ -1,0 +1,134 @@
+import { clip } from './strings.js';
+
+export type FaroFailureKind = 'network' | 'rate_limit' | 'validation' | 'server' | 'turnstile';
+
+export type FetchFailureMapping = { kind: 'network'; status: 0 };
+
+const UUID_SEGMENT = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const HEX_ID = /^[0-9a-f]{16,}$/i;
+const ALL_DIGITS = /^\d+$/;
+const BASE64URL_ISH = /^[A-Za-z0-9_-]{20,}$/;
+const PLACEHOLDER = /^(:[A-Za-z_][A-Za-z0-9_]*|\{[A-Za-z_][A-Za-z0-9_]*\})$/;
+const ENDPOINT_MAX = 100;
+
+function errorName(error: unknown): string {
+  if (typeof error === 'object' && error !== null && 'name' in error) {
+    const name = (error as { name?: unknown }).name;
+    return typeof name === 'string' ? name : '';
+  }
+  return '';
+}
+
+function isTimeoutError(error: unknown): boolean {
+  if (errorName(error) === 'TimeoutError') {
+    return true;
+  }
+  if (typeof error === 'object' && error !== null && 'cause' in error) {
+    return errorName((error as { cause?: unknown }).cause) === 'TimeoutError';
+  }
+  return false;
+}
+
+function isAbortError(error: unknown): boolean {
+  return errorName(error) === 'AbortError';
+}
+
+export function mapStatusToKind(status: number, code?: string): FaroFailureKind {
+  if (status === 0) {
+    return 'network';
+  }
+  if (status === 429) {
+    return 'rate_limit';
+  }
+  if (status === 400 || status === 413 || status === 422) {
+    return 'validation';
+  }
+  if (status === 403 && code === 'turnstile_failed') {
+    return 'turnstile';
+  }
+  return 'server';
+}
+
+export function mapFetchErrorToFailure(
+  error: unknown,
+  options?: { timedOut?: boolean },
+): FetchFailureMapping | null {
+  if (options?.timedOut === true || isTimeoutError(error)) {
+    return { kind: 'network', status: 0 };
+  }
+  if (isAbortError(error)) {
+    return null;
+  }
+  return { kind: 'network', status: 0 };
+}
+
+function looksLikeId(segment: string): boolean {
+  if (segment.includes('@') || segment.includes('%40') || segment.toLowerCase().includes('%40')) {
+    return true;
+  }
+  let decoded = segment;
+  try {
+    decoded = decodeURIComponent(segment);
+  } catch {
+    decoded = segment;
+  }
+  if (decoded.includes('@')) {
+    return true;
+  }
+  if (ALL_DIGITS.test(segment) || UUID_SEGMENT.test(segment) || HEX_ID.test(segment)) {
+    return true;
+  }
+  if (BASE64URL_ISH.test(segment)) {
+    const hasDigit = /\d/.test(segment);
+    const hasUnderscore = segment.includes('_');
+    const hasMixedCase = /[A-Z]/.test(segment) && /[a-z]/.test(segment);
+    return hasDigit || hasUnderscore || hasMixedCase;
+  }
+  return false;
+}
+
+function pathnameOf(endpoint: string): string | undefined {
+  const trimmed = endpoint.trim();
+  if (!trimmed) {
+    return undefined;
+  }
+  if (/^[a-zA-Z][a-zA-Z+\-.]*:/.test(trimmed) || trimmed.startsWith('//')) {
+    const absolute = trimmed.startsWith('//') ? `https:${trimmed}` : trimmed;
+    const url = new URL(absolute);
+    return url.pathname;
+  }
+  const withoutHash = trimmed.split('#')[0] ?? '';
+  const withoutQuery = withoutHash.split('?')[0] ?? '';
+  return withoutQuery.startsWith('/') ? withoutQuery : `/${withoutQuery}`;
+}
+
+export function sanitiseEndpointTemplate(endpoint: string): string {
+  try {
+    if (typeof endpoint !== 'string') {
+      return '/';
+    }
+    const path = pathnameOf(endpoint);
+    if (path === undefined) {
+      return '/';
+    }
+    const sanitised = path
+      .split('/')
+      .map((segment, index) => {
+        if (index === 0 && segment === '') {
+          return '';
+        }
+        if (!segment) {
+          return segment;
+        }
+        if (PLACEHOLDER.test(segment) || segment.startsWith(':') || /^\{\w+\}$/.test(segment)) {
+          return segment;
+        }
+        return looksLikeId(segment) ? ':id' : segment;
+      })
+      .join('/');
+    const clipped = clip(sanitised === '' ? '/' : sanitised, ENDPOINT_MAX);
+    return clipped ?? '/';
+  } catch {
+    return '/';
+  }
+}

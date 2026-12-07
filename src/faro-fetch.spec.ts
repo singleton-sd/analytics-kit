@@ -1,0 +1,296 @@
+import assert from 'node:assert/strict';
+import { afterEach, describe, it } from 'node:test';
+
+import { JSDOM } from 'jsdom';
+
+import { fetchWithFailureReporting } from './faro-fetch.js';
+import {
+  configureFaroReporting,
+  flushFaroReportingForTests,
+  resetFaroReportingForTests,
+  setFaroSdkLoaderForTests,
+  type FaroClientLike,
+  type FaroSdkModule,
+} from './faro.js';
+
+type FakePush = { name: string; attributes: Record<string, string> };
+
+const PAGE = 'example-form';
+
+function fakeSdk(pushes: FakePush[]): FaroSdkModule {
+  return {
+    createFaroClient: (): FaroClientLike => ({
+      api: {
+        pushEvent(name, attributes) {
+          pushes.push({ name, attributes: attributes ?? {} });
+        },
+      },
+    }),
+  };
+}
+
+const originalWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+const originalDocument = Object.getOwnPropertyDescriptor(globalThis, 'document');
+const originalLocation = Object.getOwnPropertyDescriptor(globalThis, 'location');
+let activeDom: JSDOM | undefined;
+
+function restoreDom(): void {
+  activeDom?.window.close();
+  activeDom = undefined;
+  for (const [key, descriptor] of [
+    ['window', originalWindow],
+    ['document', originalDocument],
+    ['location', originalLocation],
+  ] as const) {
+    if (descriptor === undefined) {
+      Reflect.deleteProperty(globalThis, key);
+    } else {
+      Object.defineProperty(globalThis, key, descriptor);
+    }
+  }
+}
+
+function installWindow(): void {
+  restoreDom();
+  const dom = new JSDOM('<!doctype html><html></html>', { url: 'http://localhost/' });
+  activeDom = dom;
+  Object.defineProperty(globalThis, 'window', {
+    value: dom.window,
+    configurable: true,
+    writable: true,
+  });
+  Object.defineProperty(globalThis, 'document', {
+    value: dom.window.document,
+    configurable: true,
+    writable: true,
+  });
+  Object.defineProperty(globalThis, 'location', {
+    value: dom.window.location,
+    configurable: true,
+    writable: true,
+  });
+}
+
+function jsonResponse(status: number, body: unknown): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'content-type': 'application/json' },
+  });
+}
+
+async function configureAndLoad(pushes: FakePush[]): Promise<void> {
+  setFaroSdkLoaderForTests(async () => fakeSdk(pushes));
+  installWindow();
+  configureFaroReporting({
+    collectorUrl: 'https://faro.example.invalid/collect/test',
+    appName: 'example-app',
+    productionHostnames: [],
+    defaultPage: PAGE,
+  });
+}
+
+afterEach(async () => {
+  await flushFaroReportingForTests();
+  resetFaroReportingForTests();
+  restoreDom();
+});
+
+describe('fetchWithFailureReporting', () => {
+  it('returns the identical Response on success', async () => {
+    const pushes: FakePush[] = [];
+    await configureAndLoad(pushes);
+    const response = new Response('', { status: 200 });
+    const result = await fetchWithFailureReporting('https://api.example.invalid/v1/x', undefined, {
+      endpoint: '/v1/x',
+      fetchImpl: async () => response,
+    });
+    assert.equal(result, response);
+    await flushFaroReportingForTests();
+    assert.equal(pushes.length, 0);
+  });
+
+  it('rethrows the identical error on rejection and reports once', async () => {
+    const pushes: FakePush[] = [];
+    await configureAndLoad(pushes);
+    const error = new TypeError('Failed to fetch');
+    await assert.rejects(
+      () =>
+        fetchWithFailureReporting('https://api.example.invalid/v1/x', undefined, {
+          endpoint: '/v1/x',
+          page: PAGE,
+          fetchImpl: async () => {
+            throw error;
+          },
+        }),
+      (thrown) => thrown === error,
+    );
+    await flushFaroReportingForTests();
+    assert.equal(pushes.length, 1);
+    assert.deepEqual(pushes[0], {
+      name: 'api_call_failed',
+      attributes: { kind: 'network', page: PAGE, status: '0', endpoint: '/v1/x' },
+    });
+  });
+
+  it('does not report a caller-initiated AbortError', async () => {
+    const pushes: FakePush[] = [];
+    await configureAndLoad(pushes);
+    const error = new DOMException('Aborted', 'AbortError');
+    await assert.rejects(
+      () =>
+        fetchWithFailureReporting('https://api.example.invalid/v1/x', undefined, {
+          endpoint: '/v1/x',
+          fetchImpl: async () => {
+            throw error;
+          },
+        }),
+      (thrown) => thrown === error,
+    );
+    await flushFaroReportingForTests();
+    assert.equal(pushes.length, 0);
+  });
+
+  it('reports AbortSignal.timeout as network/0', async () => {
+    const pushes: FakePush[] = [];
+    await configureAndLoad(pushes);
+    const signal = AbortSignal.timeout(1);
+    await new Promise((resolve) => {
+      setTimeout(resolve, 20);
+    });
+    const error = new DOMException('Aborted', 'AbortError');
+    await assert.rejects(
+      () =>
+        fetchWithFailureReporting(
+          'https://api.example.invalid/v1/x',
+          { signal },
+          {
+            endpoint: '/v1/x',
+            page: PAGE,
+            fetchImpl: async () => {
+              throw error;
+            },
+          },
+        ),
+      (thrown) => thrown === error,
+    );
+    await flushFaroReportingForTests();
+    assert.equal(pushes.length, 1);
+    assert.equal(pushes[0]?.attributes.kind, 'network');
+    assert.equal(pushes[0]?.attributes.status, '0');
+  });
+
+  it('maps 429 to rate_limit', async () => {
+    const pushes: FakePush[] = [];
+    await configureAndLoad(pushes);
+    await fetchWithFailureReporting('https://api.example.invalid/v1/x', undefined, {
+      endpoint: '/v1/x',
+      page: PAGE,
+      fetchImpl: async () => new Response('', { status: 429 }),
+    });
+    await flushFaroReportingForTests();
+    assert.equal(pushes[0]?.attributes.kind, 'rate_limit');
+    assert.equal(pushes[0]?.attributes.status, '429');
+  });
+
+  it('maps 400, 413 and 422 to validation', async () => {
+    const pushes: FakePush[] = [];
+    await configureAndLoad(pushes);
+    for (const status of [400, 413, 422]) {
+      await fetchWithFailureReporting('https://api.example.invalid/v1/x', undefined, {
+        endpoint: '/v1/x',
+        page: PAGE,
+        fetchImpl: async () => new Response('', { status }),
+      });
+    }
+    await flushFaroReportingForTests();
+    assert.deepEqual(
+      pushes.map((push) => [push.attributes.kind, push.attributes.status]),
+      [
+        ['validation', '400'],
+        ['validation', '413'],
+        ['validation', '422'],
+      ],
+    );
+  });
+
+  it('maps 500 to server', async () => {
+    const pushes: FakePush[] = [];
+    await configureAndLoad(pushes);
+    await fetchWithFailureReporting('https://api.example.invalid/v1/x', undefined, {
+      endpoint: '/v1/x',
+      page: PAGE,
+      fetchImpl: async () => new Response('', { status: 500 }),
+    });
+    await flushFaroReportingForTests();
+    assert.equal(pushes[0]?.attributes.kind, 'server');
+    assert.equal(pushes[0]?.attributes.status, '500');
+  });
+
+  it('maps 403 turnstile_failed and still lets the caller read the body', async () => {
+    const pushes: FakePush[] = [];
+    await configureAndLoad(pushes);
+    const response = jsonResponse(403, { error: 'turnstile_failed' });
+    const result = await fetchWithFailureReporting('https://api.example.invalid/v1/x', undefined, {
+      endpoint: '/v1/x',
+      page: PAGE,
+      fetchImpl: async () => response,
+    });
+    assert.deepEqual(await result.json(), { error: 'turnstile_failed' });
+    await flushFaroReportingForTests();
+    assert.equal(pushes[0]?.attributes.kind, 'turnstile');
+    assert.equal(pushes[0]?.attributes.status, '403');
+  });
+
+  it('maps 403 origin_not_allowed to server', async () => {
+    const pushes: FakePush[] = [];
+    await configureAndLoad(pushes);
+    await fetchWithFailureReporting('https://api.example.invalid/v1/x', undefined, {
+      endpoint: '/v1/x',
+      page: PAGE,
+      fetchImpl: async () => jsonResponse(403, { error: 'origin_not_allowed' }),
+    });
+    await flushFaroReportingForTests();
+    assert.equal(pushes[0]?.attributes.kind, 'server');
+  });
+
+  it('reports nothing for opaque responses and 202', async () => {
+    const pushes: FakePush[] = [];
+    await configureAndLoad(pushes);
+    const opaque = {
+      ok: false,
+      status: 0,
+      type: 'opaque',
+      clone() {
+        return this;
+      },
+    } as unknown as Response;
+    await fetchWithFailureReporting('https://api.example.invalid/v1/x', undefined, {
+      endpoint: '/v1/x',
+      fetchImpl: async () => opaque,
+    });
+    await fetchWithFailureReporting('https://api.example.invalid/v1/x', undefined, {
+      endpoint: '/v1/x',
+      fetchImpl: async () => new Response('', { status: 202 }),
+    });
+    await flushFaroReportingForTests();
+    assert.equal(pushes.length, 0);
+  });
+
+  it('reports one event per attempt so a retry is a second event', async () => {
+    const pushes: FakePush[] = [];
+    await configureAndLoad(pushes);
+    const fetchImpl: typeof fetch = async () => new Response('', { status: 500 });
+    await fetchWithFailureReporting('https://api.example.invalid/v1/x', undefined, {
+      endpoint: '/v1/x',
+      page: PAGE,
+      fetchImpl,
+    });
+    await fetchWithFailureReporting('https://api.example.invalid/v1/x', undefined, {
+      endpoint: '/v1/x',
+      page: PAGE,
+      fetchImpl,
+    });
+    await flushFaroReportingForTests();
+    assert.equal(pushes.length, 2);
+  });
+});

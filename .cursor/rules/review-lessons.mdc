@@ -34,6 +34,34 @@ alwaysApply: true
 - Attribution is independent: do not capture UTMs here, and do not send `ssd:attribution` to Umami. Session replay and heatmaps stay off.
 - Tests must not load the live tracker script.
 
+## Faro failure reporting (`src/faro*.ts`)
+
+- Event names: `api_call_failed` with `{kind, page, status, endpoint}`;
+  `<flow>_failed` with `{kind, page, status}` only. All attribute values are
+  strings. Build the attribute object from scratch; never spread caller objects.
+- `kind` is exactly `network | rate_limit | validation | server | turnstile`.
+  Mapper: `0` → network; `429` → rate_limit; `400 | 413 | 422` → validation;
+  `403` + `turnstile_failed` → turnstile; everything else → server.
+- `mapFetchErrorToFailure`: TypeError / CORS / network → `{kind:'network', status:0}`.
+  `TimeoutError` / `AbortSignal.timeout` / `{timedOut:true}` → network/`0`.
+  A caller-initiated `AbortError` returns `null` and sends nothing.
+- `page` is a stable label. Default `unknown`. The library must never invent
+  `test`. `endpoint` is a sanitised route template (no origin, query, fragment,
+  ids, or emails), clipped to 100 characters.
+- `production` only on an exact hostname allowlist, never on localhost /
+  `127.0.0.1` / `[::1]` / `0.0.0.0`, never under `/pr-preview/`, never when
+  `isProductionBuild` is false, never in the Node test runner.
+- Lazy: nothing from Faro is imported until the first failure with a valid
+  config. Blank config never imports. `preventGlobalExposure: true` and
+  `isolate: true` (no `window.faro`). Session tracking is non-persistent with
+  `samplingRate: 1`. `dedupe: false` plus `skipDedupe: true`.
+- `beforeSend` sets `meta.page.url` to origin + pathname (or `''` if unparseable).
+  Never send PII, form values, tokens, submission ids, query strings, or ids.
+- Never throw. Telemetry must not change fetch return values or rejections.
+  Bundle: eager entry has no Faro SDK; lazy chunk(s) ≤ 25 KB gzip.
+- Tests must stub the collector (`https://faro.example.invalid/...`) and never
+  contact `*.grafana.net`.
+
 ## Tests and docs
 
 - Package defaults, README, and public types stay product-free.
