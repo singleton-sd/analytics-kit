@@ -335,4 +335,29 @@ describe('fetchWithFailureReporting', () => {
     await flushFaroReportingForTests();
     assert.equal(pushes.length, 2);
   });
+
+  it('emits only <flow>_failed when fetch rejects and a flow is given', async () => {
+    const pushes: FakePush[] = [];
+    await configureAndLoad(pushes);
+    const failure = new TypeError('Failed to fetch');
+    await assert.rejects(
+      fetchWithFailureReporting('https://api.example.invalid/v1/x', undefined, {
+        endpoint: '/v1/x',
+        page: PAGE,
+        flow: 'waitlist_submit',
+        fetchImpl: async () => {
+          throw failure;
+        },
+      }),
+      (error) => error === failure,
+    );
+    await flushFaroReportingForTests();
+    assert.equal(pushes.length, 1);
+    assert.equal(pushes[0]?.name, 'waitlist_submit_failed');
+    assert.deepEqual(pushes[0]?.attributes, { kind: 'network', page: PAGE, status: '0' });
+    assert.equal(
+      pushes.some((push) => push.name === 'api_call_failed'),
+      false,
+    );
+  });
 });

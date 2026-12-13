@@ -277,7 +277,8 @@ resolveFaroEnvironment({
 
 An empty allowlist never yields `production`. Init also forces `dev` when
 `NODE_ENV` is `test` or the process is the Node test runner, so tests cannot
-report production. Init reads `globalThis.location` defensively (SSR → `dev`).
+report production. Init reads `globalThis.location` defensively. SSR (no
+`window`) emits nothing and does not queue events.
 
 ### Turnstile gate
 

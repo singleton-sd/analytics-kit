@@ -540,6 +540,21 @@ describe('never throws', () => {
     assert.equal(pushes.length, 0);
   });
 
+  it('does not queue events without window so a later browser init does not flush them', async () => {
+    restoreGlobals();
+    configureExample();
+    for (let index = 0; index < 5; index += 1) {
+      reportApiCallFailed('server', 500, '/v1/x', PAGE);
+    }
+    const pushes: FakePush[] = [];
+    setFaroSdkLoaderForTests(async () => fakeSdk(pushes));
+    installDom();
+    reportApiCallFailed('server', 500, '/v1/x', PAGE);
+    await flushFaroReportingForTests();
+    assert.equal(pushes.length, 1);
+    assert.equal(pushes[0]?.name, 'api_call_failed');
+  });
+
   it('does not reject unhandled when the transport fetch rejects', async () => {
     const rejections: unknown[] = [];
     const onUnhandled = (reason: unknown) => {

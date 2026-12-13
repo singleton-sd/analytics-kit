@@ -250,6 +250,9 @@ async function ensureClient(): Promise<FaroClientLike | null> {
 }
 
 function enqueue(name: string, attributes: Record<string, string>): void {
+  if (!hasWindow()) {
+    return;
+  }
   if (client) {
     pushEvent(client, name, attributes);
     return;

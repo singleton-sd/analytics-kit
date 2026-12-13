@@ -62,7 +62,8 @@ alwaysApply: true
 - `beforeSend` sets `meta.page.url` to origin + pathname (or `''` if unparseable).
   Never send PII, form values, tokens, submission ids, query strings, or ids.
 - Never throw. Telemetry must not change fetch return values or rejections.
-  Bundle: eager entry has no Faro SDK; lazy chunk(s) ≤ 25 KB gzip.
+  SSR (no `window`) emits nothing and does not queue. Bundle: eager entry has
+  no Faro SDK; lazy chunk(s) ≤ 25 KB gzip.
 - Tests must stub the collector (`https://faro.example.invalid/...`) and never
   contact `*.grafana.net`.
 
