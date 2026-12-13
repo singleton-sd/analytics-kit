@@ -276,6 +276,48 @@ describe('fetchWithFailureReporting', () => {
     assert.equal(pushes.length, 0);
   });
 
+  it('emits exactly one api_call_failed when no flow is given', async () => {
+    const pushes: FakePush[] = [];
+    await configureAndLoad(pushes);
+    await fetchWithFailureReporting('https://api.example.invalid/v1/x', undefined, {
+      endpoint: '/v1/x',
+      page: PAGE,
+      fetchImpl: async () => new Response('', { status: 500 }),
+    });
+    await flushFaroReportingForTests();
+    assert.equal(pushes.length, 1);
+    assert.equal(pushes[0]?.name, 'api_call_failed');
+    assert.deepEqual(pushes[0]?.attributes, {
+      kind: 'server',
+      page: PAGE,
+      status: '500',
+      endpoint: '/v1/x',
+    });
+  });
+
+  it('emits exactly one <flow>_failed and no api_call_failed when a flow is given', async () => {
+    const pushes: FakePush[] = [];
+    await configureAndLoad(pushes);
+    await fetchWithFailureReporting('https://api.example.invalid/v1/x', undefined, {
+      endpoint: '/v1/x',
+      page: PAGE,
+      flow: 'waitlist_submit',
+      fetchImpl: async () => new Response('', { status: 500 }),
+    });
+    await flushFaroReportingForTests();
+    assert.equal(pushes.length, 1);
+    assert.equal(pushes[0]?.name, 'waitlist_submit_failed');
+    assert.deepEqual(pushes[0]?.attributes, {
+      kind: 'server',
+      page: PAGE,
+      status: '500',
+    });
+    assert.equal(
+      pushes.some((push) => push.name === 'api_call_failed'),
+      false,
+    );
+  });
+
   it('reports one event per attempt so a retry is a second event', async () => {
     const pushes: FakePush[] = [];
     await configureAndLoad(pushes);

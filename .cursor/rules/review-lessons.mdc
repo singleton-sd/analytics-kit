@@ -39,9 +39,13 @@ alwaysApply: true
 - Event names: `api_call_failed` with `{kind, page, status, endpoint}`;
   `<flow>_failed` with `{kind, page, status}` only. All attribute values are
   strings. Build the attribute object from scratch; never spread caller objects.
+  One event per failed attempt: if `reportApiCallFailed` or
+  `fetchWithFailureReporting` is given a flow, emit only `<flow>_failed` and
+  suppress `api_call_failed`.
 - `kind` is exactly `network | rate_limit | validation | server | turnstile`.
-  Mapper: `0` → network; `429` → rate_limit; `400 | 413 | 422` → validation;
-  `403` + `turnstile_failed` → turnstile; everything else → server.
+  Mapper: `0` → network; `429` → rate_limit; `400 | 413 | 422` → validation
+  (user-input only); `403` + `turnstile_failed` → turnstile; everything else
+  (including 401/404/415 and 403 `origin_not_allowed`) → server so they alert.
 - `mapFetchErrorToFailure`: TypeError / CORS / network → `{kind:'network', status:0}`.
   `TimeoutError` / `AbortSignal.timeout` / `{timedOut:true}` → network/`0`.
   A caller-initiated `AbortError` returns `null` and sends nothing.

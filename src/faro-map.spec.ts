@@ -27,6 +27,22 @@ describe('mapStatusToKind', () => {
       assert.equal(mapStatusToKind(status, code), kind);
     });
   }
+
+  it('maps 401, 404, 415 and 403 origin_not_allowed to server so they alert', () => {
+    assert.equal(mapStatusToKind(401), 'server');
+    assert.equal(mapStatusToKind(404), 'server');
+    assert.equal(mapStatusToKind(415), 'server');
+    assert.equal(mapStatusToKind(403, 'origin_not_allowed'), 'server');
+    assert.notEqual(mapStatusToKind(401), 'validation');
+    assert.notEqual(mapStatusToKind(404), 'validation');
+    assert.notEqual(mapStatusToKind(415), 'validation');
+  });
+
+  it('keeps validation strictly for user-input 400, 413 and 422', () => {
+    assert.equal(mapStatusToKind(400), 'validation');
+    assert.equal(mapStatusToKind(413), 'validation');
+    assert.equal(mapStatusToKind(422), 'validation');
+  });
 });
 
 describe('mapFetchErrorToFailure', () => {

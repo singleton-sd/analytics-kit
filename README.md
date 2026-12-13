@@ -163,14 +163,22 @@ surface never throws.
 
 ### Event contract
 
-On a failed API call:
+One event per failed attempt. If a dedicated flow name is given, emit only
+`<flow>_failed` `{kind, page, status}` and suppress `api_call_failed`. Otherwise
+emit `api_call_failed` `{kind, page, status, endpoint}`.
 
 ```ts
 reportApiCallFailed('server', 500, '/v1/things/:id', 'example-form');
 // pushEvent('api_call_failed', { kind, page, status, endpoint })
+
+reportApiCallFailed('server', 500, '/v1/things/:id', 'example-form', 'waitlist_submit');
+// pushEvent('waitlist_submit_failed', { kind, page, status }) — no api_call_failed
 ```
 
-On a named flow (for example a waitlist or contact submit):
+`reportFlowFailed` / `reportFormSubmitFailed` still exist for failures that never
+hit fetch (for example a Turnstile widget error). Do not also call them for the
+same POST that already passed `flow` to `fetchWithFailureReporting` or
+`reportApiCallFailed`.
 
 ```ts
 reportFlowFailed('waitlist_submit', { kind: 'network', page: 'example-form', status: 0 });
@@ -188,12 +196,8 @@ reportFormSubmitFailed('contact', { kind: 'validation', page: 'example-form', st
 - Attribute objects are built from scratch. Extra caller keys never leak.
 - `flow` must match `/^[a-z][a-z0-9_]{0,62}$/` and must not already end in
   `_failed`; an invalid flow is dropped silently.
-- One event per failed attempt. Retries are separate attempts. Client-side
-  validation that never sent a request must not report.
-
-Using `fetchWithFailureReporting` and `reportFormSubmitFailed` together on the
-same form POST emits two events by design (`api_call_failed` plus
-`<flow>_failed`). Each consumer chooses whether to send both.
+- Retries are separate attempts. Client-side validation that never sent a
+  request must not report.
 
 ### Mapping
 
@@ -202,7 +206,8 @@ import { mapStatusToKind, mapFetchErrorToFailure } from '@singleton-sd/analytics
 
 mapStatusToKind(0); // 'network'
 mapStatusToKind(429); // 'rate_limit'
-mapStatusToKind(400); // 'validation' (also 413, 422)
+mapStatusToKind(400); // 'validation' (user-input; also 413, 422)
+mapStatusToKind(401); // 'server' (also 404, 415)
 mapStatusToKind(403, 'turnstile_failed'); // 'turnstile'
 mapStatusToKind(403, 'origin_not_allowed'); // 'server'
 mapStatusToKind(500); // 'server'
@@ -223,12 +228,21 @@ const response = await fetchWithFailureReporting(url, init, {
   endpoint: '/v1/things/:id',
   page: 'example-form',
 });
+// failed attempt → api_call_failed
+
+await fetchWithFailureReporting(url, init, {
+  endpoint: '/v1/leads',
+  page: 'example-form',
+  flow: 'waitlist_submit',
+});
+// failed attempt → waitlist_submit_failed only
 ```
 
 The wrapper returns the original `Response` or rethrows the original rejection.
-It reports `api_call_failed` once per failed attempt. 2xx (including 202) and
-opaque responses report nothing. For HTTP 403 it clones the body to read
-`error` and does not consume the caller's response.
+Without `flow` it reports `api_call_failed` once per failed attempt. With `flow`
+it reports `<flow>_failed` instead. 2xx (including 202) and opaque responses
+report nothing. For HTTP 403 it clones the body to read `error` and does not
+consume the caller's response.
 
 ### Endpoint sanitiser
 
@@ -285,11 +299,13 @@ function onSubmit() {
   gate.settle();
   if (!clientValid) return;
   if (!gate.beginAttempt()) return; // script already failed; do not POST
-  fetchWithFailureReporting(url, init, { endpoint: '/v1/leads', page: 'example-form' }).finally(
-    () => {
-      gate.settle();
-    },
-  );
+  fetchWithFailureReporting(url, init, {
+    endpoint: '/v1/leads',
+    page: 'example-form',
+    flow: 'waitlist_submit',
+  }).finally(() => {
+    gate.settle();
+  });
 }
 ```
 

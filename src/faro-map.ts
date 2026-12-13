@@ -40,6 +40,8 @@ export function mapStatusToKind(status: number, code?: string): FaroFailureKind 
   if (status === 429) {
     return 'rate_limit';
   }
+  // User-input only (400/413/422). 401/404/415 and 403 origin_not_allowed stay
+  // `server` so they alert.
   if (status === 400 || status === 413 || status === 422) {
     return 'validation';
   }

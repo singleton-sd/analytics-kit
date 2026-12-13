@@ -351,6 +351,60 @@ describe('Faro collector payload', () => {
     assert.notEqual(collectorPosts[0]?.body.meta?.app?.environment, 'production');
   });
 
+  it('emits only api_call_failed when reportApiCallFailed has no flow', async () => {
+    installDom();
+    configureExample();
+    reportApiCallFailed('server', 500, '/v1/things/:id', PAGE);
+    await waitForEvents('api_call_failed');
+    assert.equal(eventsNamed('api_call_failed').length, 1);
+    assert.deepEqual(eventsNamed('api_call_failed')[0]?.attributes, {
+      kind: 'server',
+      page: PAGE,
+      status: '500',
+      endpoint: '/v1/things/:id',
+    });
+    assert.equal(eventsNamed('waitlist_submit_failed').length, 0);
+  });
+
+  it('emits only <flow>_failed when reportApiCallFailed is given a flow', async () => {
+    installDom();
+    configureExample();
+    reportApiCallFailed('server', 500, '/v1/things/:id', PAGE, 'waitlist_submit');
+    await waitForEvents('waitlist_submit_failed');
+    const flowEvents = eventsNamed('waitlist_submit_failed');
+    assert.equal(flowEvents.length, 1);
+    assert.deepEqual(flowEvents[0]?.attributes, {
+      kind: 'server',
+      page: PAGE,
+      status: '500',
+    });
+    assert.deepEqual(Object.keys(flowEvents[0]?.attributes ?? {}).sort(), [
+      'kind',
+      'page',
+      'status',
+    ]);
+    assert.equal(eventsNamed('api_call_failed').length, 0);
+  });
+
+  it('emits only <flow>_failed from fetchWithFailureReporting when a flow is given', async () => {
+    installDom();
+    configureExample();
+    await fetchWithFailureReporting('https://api.example.invalid/v1/things', undefined, {
+      endpoint: '/v1/things/:id',
+      page: PAGE,
+      flow: 'waitlist_submit',
+      fetchImpl: async () => new Response('', { status: 500 }),
+    });
+    await waitForEvents('waitlist_submit_failed');
+    assert.equal(eventsNamed('waitlist_submit_failed').length, 1);
+    assert.deepEqual(eventsNamed('waitlist_submit_failed')[0]?.attributes, {
+      kind: 'server',
+      page: PAGE,
+      status: '500',
+    });
+    assert.equal(eventsNamed('api_call_failed').length, 0);
+  });
+
   it('sends status "0" for a fetch reject through fetchWithFailureReporting', async () => {
     installDom();
     configureExample();

@@ -278,9 +278,22 @@ export function reportApiCallFailed(
   status: number | string,
   endpointTemplate: string,
   page?: string,
+  flow?: string,
 ): void {
   try {
     if (!stored?.enabled) {
+      return;
+    }
+    const flowName = presentText(flow);
+    if (flowName !== undefined) {
+      if (!isValidFlow(flowName)) {
+        return;
+      }
+      enqueue(`${flowName}_failed`, {
+        kind: String(kind),
+        page: resolvePage(page),
+        status: String(status),
+      });
       return;
     }
     enqueue('api_call_failed', apiCallAttributes(kind, status, endpointTemplate, page));

@@ -4,6 +4,8 @@ import { mapFetchErrorToFailure, mapStatusToKind, sanitiseEndpointTemplate } fro
 export type FetchWithFailureReportingOptions = {
   endpoint: string;
   page?: string;
+  /** When set, emit `<flow>_failed` and suppress `api_call_failed` for this attempt. */
+  flow?: string;
   fetchImpl?: typeof fetch;
 };
 
@@ -54,6 +56,7 @@ async function reportFailedResponse(
     response.status,
     sanitiseEndpointTemplate(options.endpoint),
     options.page,
+    options.flow,
   );
 }
 
@@ -72,7 +75,13 @@ export async function fetchWithFailureReporting(
         timedOut: isTimedOut(error, init?.signal ?? undefined),
       });
       if (mapped) {
-        reportApiCallFailed(mapped.kind, mapped.status, options.endpoint, options.page);
+        reportApiCallFailed(
+          mapped.kind,
+          mapped.status,
+          options.endpoint,
+          options.page,
+          options.flow,
+        );
       }
     } catch {
       // reporting must never change the thrown error

@@ -53,8 +53,10 @@ and `.cursor/rules/review-lessons.mdc` before starting.
 productionHostnames })` then `reportApiCallFailed` /
   `reportFlowFailed` / `fetchWithFailureReporting`. No collector, app name, or
   hostname default. `kind` is `network | rate_limit | validation | server |
-turnstile`. `page` is a label, never `test` from the library. Lazy-load Faro
-  on the first failure; never throw; never expose `window.faro`.
+turnstile`. `page` is a label, never `test` from the library. Optional `flow`
+  on `reportApiCallFailed` / `fetchWithFailureReporting` emits only
+  `<flow>_failed` and suppresses `api_call_failed`. Lazy-load Faro on the first
+  failure; never throw; never expose `window.faro`.
 
 ## Verify
 
