@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.3.0](https://github.com/singleton-sd/analytics-kit/compare/0.2.3...0.3.0) (2026-12-14)
+
+### Features
+
+* shared Faro failure-reporting module for api_call_failed and flow events ([61dd142](https://github.com/singleton-sd/analytics-kit/commit/61dd1424b8043c31558d03a1ba3a13e59c9f5a31))
+
+### Bug Fixes
+
+* emit only a dedicated flow event per failed attempt ([9173f16](https://github.com/singleton-sd/analytics-kit/commit/9173f16b1ab5308c0013501dab228ee23f12b829))
+* skip Faro enqueue without window and cover fetch-reject with flow ([a7f7e1d](https://github.com/singleton-sd/analytics-kit/commit/a7f7e1d8f7cee780f00272b52a02089a82a758f7))
+
 ## [0.2.3](https://github.com/singleton-sd/analytics-kit/compare/0.2.2...0.2.3) (2026-12-06)
 
 ### Bug Fixes
