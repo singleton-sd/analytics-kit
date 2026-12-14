@@ -198,7 +198,22 @@ export function mapLeadHttpError(status: number, data: unknown): LeadSubmitFailu
 }
 
 function isAbortError(err: unknown): boolean {
-  return typeof err === 'object' && err !== null && 'name' in err && err.name === 'AbortError';
+  if (typeof err !== 'object' || err === null) {
+    return false;
+  }
+  if ('name' in err && (err.name === 'AbortError' || err.name === 'TimeoutError')) {
+    return true;
+  }
+  if ('cause' in err) {
+    const cause = err.cause;
+    return (
+      typeof cause === 'object' &&
+      cause !== null &&
+      'name' in cause &&
+      cause.name === 'TimeoutError'
+    );
+  }
+  return false;
 }
 
 export function leadRequestBytes(body: LeadRequestBody): number {
@@ -247,9 +262,6 @@ export async function submitLead(
     };
   }
 
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
-
   try {
     const response = await fetchImpl(LEAD_INTAKE_URL, {
       method: 'POST',
@@ -258,7 +270,7 @@ export async function submitLead(
         Accept: 'application/json',
       },
       credentials: 'omit',
-      signal: controller.signal,
+      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
       body: JSON.stringify(body),
     });
 
@@ -290,7 +302,5 @@ export async function submitLead(
         : 'We could not reach the server. Check your connection and try again.',
       fields: [],
     };
-  } finally {
-    clearTimeout(timeoutId);
   }
 }

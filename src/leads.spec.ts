@@ -1,7 +1,12 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { ATTRIBUTION_STORAGE_KEY, LEAD_INTAKE_URL, UTM_FIELD_MAX } from './constants.js';
+import {
+  ATTRIBUTION_STORAGE_KEY,
+  FETCH_TIMEOUT_MS,
+  LEAD_INTAKE_URL,
+  UTM_FIELD_MAX,
+} from './constants.js';
 import { capture } from './attribution.js';
 import {
   SAMPLE_CAPTURED_AT,
@@ -202,6 +207,10 @@ describe('lead-intake client', () => {
     assert.equal(abort.ok, false);
     if (!abort.ok) {
       assert.equal(abort.kind, 'unavailable');
+      assert.equal(
+        abort.message,
+        'Lead intake is temporarily unavailable. Please try again later.',
+      );
     }
 
     const network = await submitLead(SAMPLE_LEAD_CALLER, async () => {
@@ -210,6 +219,46 @@ describe('lead-intake client', () => {
     assert.equal(network.ok, false);
     if (!network.ok) {
       assert.equal(network.kind, 'unavailable');
+      assert.equal(
+        network.message,
+        'We could not reach the server. Check your connection and try again.',
+      );
+    }
+  });
+
+  it('maps a TimeoutError rejection to the unavailable timeout message', async () => {
+    const timeout = new DOMException('The operation was aborted due to timeout', 'TimeoutError');
+    const result = await submitLead(SAMPLE_LEAD_CALLER, async (_url, init) => {
+      assert.ok(init?.signal, 'timeout signal should be passed to fetch');
+      throw timeout;
+    });
+    assert.equal(result.ok, false);
+    if (!result.ok) {
+      assert.equal(result.kind, 'unavailable');
+      assert.equal(
+        result.message,
+        'Lead intake is temporarily unavailable. Please try again later.',
+      );
+      assert.deepEqual(result.fields, []);
+    }
+  });
+
+  it('passes AbortSignal.timeout(FETCH_TIMEOUT_MS) to fetch', async () => {
+    const original = AbortSignal.timeout.bind(AbortSignal);
+    const delays: number[] = [];
+    AbortSignal.timeout = (milliseconds: number): AbortSignal => {
+      delays.push(milliseconds);
+      return original(milliseconds);
+    };
+    try {
+      const result = await submitLead(SAMPLE_LEAD_CALLER, async (_url, init) => {
+        assert.ok(init?.signal, 'timeout signal should be passed to fetch');
+        return jsonResponse(202, { id: 'job-1' });
+      });
+      assert.deepEqual(delays, [FETCH_TIMEOUT_MS]);
+      assert.equal(result.ok, true);
+    } finally {
+      AbortSignal.timeout = original;
     }
   });
 });

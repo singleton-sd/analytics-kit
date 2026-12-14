@@ -24,6 +24,23 @@ function isTimedOut(error: unknown, signal: AbortSignal | undefined): boolean {
   return errorName(error) === 'TimeoutError';
 }
 
+function abortSignalOf(
+  input: RequestInfo | URL,
+  init: RequestInit | undefined,
+): AbortSignal | undefined {
+  try {
+    if (init?.signal) {
+      return init.signal;
+    }
+    if (typeof Request !== 'undefined' && input instanceof Request) {
+      return input.signal;
+    }
+  } catch {
+    return undefined;
+  }
+  return undefined;
+}
+
 function isOpaque(response: Response): boolean {
   return response.type === 'opaque' || response.type === 'opaqueredirect';
 }
@@ -72,7 +89,7 @@ export async function fetchWithFailureReporting(
   } catch (error) {
     try {
       const mapped = mapFetchErrorToFailure(error, {
-        timedOut: isTimedOut(error, init?.signal ?? undefined),
+        timedOut: isTimedOut(error, abortSignalOf(input, init)),
       });
       if (mapped) {
         reportApiCallFailed(

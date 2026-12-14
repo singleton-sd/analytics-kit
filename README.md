@@ -217,9 +217,22 @@ mapFetchErrorToFailure(new DOMException('Aborted', 'AbortError')); // null (call
 mapFetchErrorToFailure(new DOMException('Timeout', 'TimeoutError')); // { kind: 'network', status: 0 }
 ```
 
-A caller-initiated or navigation `AbortError` is not reported. Timeouts
-(`TimeoutError`, `AbortSignal.timeout`, or `{ timedOut: true }`) report as
-`network` / `0`.
+A fetch reject or a timeout abort reports as `network` / `0`. A timeout abort
+is an abort whose reason `name` is `TimeoutError`. Mark it with
+`AbortSignal.timeout(ms)`, or with `controller.abort(reason)` where that
+reason's `name` is `TimeoutError`. A caller cancel or a plain
+`controller.abort()` with no timeout marker is silent.
+
+```ts
+const timedOut = AbortSignal.timeout(15_000);
+await fetchWithFailureReporting(url, { signal: timedOut }, options);
+
+const controller = new AbortController();
+controller.abort(new DOMException('Timeout', 'TimeoutError'));
+```
+
+`{ timedOut: true }` on `mapFetchErrorToFailure` is internal plumbing used by
+the fetch wrapper. It is not a caller-facing timeout marker.
 
 ### Fetch wrapper
 
