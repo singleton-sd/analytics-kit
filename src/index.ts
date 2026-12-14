@@ -52,3 +52,23 @@ export type {
 
 export { initAnalytics, trackEvent } from './init.js';
 export type { InitAnalyticsOptions, TrackEventData } from './init.js';
+
+export { resolveFaroEnvironment } from './faro-env.js';
+export type { FaroEnvironment, ResolveFaroEnvironmentInput } from './faro-env.js';
+
+export { mapFetchErrorToFailure, mapStatusToKind, sanitiseEndpointTemplate } from './faro-map.js';
+export type { FaroFailureKind, FetchFailureMapping } from './faro-map.js';
+
+export {
+  configureFaroReporting,
+  reportApiCallFailed,
+  reportFlowFailed,
+  reportFormSubmitFailed,
+} from './faro.js';
+export type { FaroFailureInput, FaroReportingOptions } from './faro.js';
+
+export { fetchWithFailureReporting } from './faro-fetch.js';
+export type { FetchWithFailureReportingOptions } from './faro-fetch.js';
+
+export { createTurnstileFailureGate } from './faro-turnstile.js';
+export type { TurnstileFailureGate } from './faro-turnstile.js';
