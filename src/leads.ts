@@ -216,6 +216,22 @@ function isAbortError(err: unknown): boolean {
   return false;
 }
 
+function abortAfter(ms: number): { signal: AbortSignal; dispose: () => void } {
+  if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function') {
+    return { signal: AbortSignal.timeout(ms), dispose: () => undefined };
+  }
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => {
+    controller.abort(new DOMException('Timeout', 'TimeoutError'));
+  }, ms);
+  return {
+    signal: controller.signal,
+    dispose: () => {
+      clearTimeout(timeoutId);
+    },
+  };
+}
+
 export function leadRequestBytes(body: LeadRequestBody): number {
   return new TextEncoder().encode(JSON.stringify(body)).length;
 }
@@ -262,6 +278,7 @@ export async function submitLead(
     };
   }
 
+  const timeout = abortAfter(FETCH_TIMEOUT_MS);
   try {
     const response = await fetchImpl(LEAD_INTAKE_URL, {
       method: 'POST',
@@ -270,7 +287,7 @@ export async function submitLead(
         Accept: 'application/json',
       },
       credentials: 'omit',
-      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+      signal: timeout.signal,
       body: JSON.stringify(body),
     });
 
@@ -302,5 +319,7 @@ export async function submitLead(
         : 'We could not reach the server. Check your connection and try again.',
       fields: [],
     };
+  } finally {
+    timeout.dispose();
   }
 }

@@ -312,6 +312,32 @@ describe('fetchWithFailureReporting', () => {
     assert.equal(pushes[0]?.attributes.status, '0');
   });
 
+  it('does not use a Request signal when init.signal is explicitly null', async () => {
+    const pushes: FakePush[] = [];
+    await configureAndLoad(pushes);
+    const signal = AbortSignal.timeout(1);
+    await waitUntilAborted(signal);
+    const request = new Request('https://api.example.invalid/v1/x', { signal });
+    const error = new DOMException('Aborted', 'AbortError');
+    await assert.rejects(
+      () =>
+        fetchWithFailureReporting(
+          request,
+          { signal: null },
+          {
+            endpoint: '/v1/x',
+            page: PAGE,
+            fetchImpl: async () => {
+              throw error;
+            },
+          },
+        ),
+      (thrown) => thrown === error,
+    );
+    await flushFaroReportingForTests();
+    assert.equal(pushes.length, 0);
+  });
+
   it('maps 429 to rate_limit', async () => {
     const pushes: FakePush[] = [];
     await configureAndLoad(pushes);

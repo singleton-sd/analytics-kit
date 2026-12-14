@@ -29,8 +29,8 @@ function abortSignalOf(
   init: RequestInit | undefined,
 ): AbortSignal | undefined {
   try {
-    if (init?.signal) {
-      return init.signal;
+    if (init != null && init.signal !== undefined) {
+      return init.signal ?? undefined;
     }
     if (typeof Request !== 'undefined' && input instanceof Request) {
       return input.signal;
