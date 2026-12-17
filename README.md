@@ -8,6 +8,13 @@ Singleton SD marketing sites and apps. Install from the public npm registry; no
 pnpm add @singleton-sd/analytics-kit
 ```
 
+Apps that also use private `@singleton-sd` packages from GitHub Packages (for
+example `kit-ui`) map the whole scope there, because npm and pnpm allow one
+registry per scope. For them every release is also mirrored, byte for byte, to
+GitHub Packages (`npm.pkg.github.com`) by the `mirror to GitHub Packages` job in
+`release.yml`. Install it like the other packages, with the `.npmrc` scope
+mapping and `NODE_AUTH_TOKEN` (`read:packages`).
+
 ## First-touch attribution
 
 Call `capture()` on landing pages. First touch wins for 90 days. `get()` returns

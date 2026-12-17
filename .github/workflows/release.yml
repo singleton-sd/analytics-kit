@@ -141,3 +141,34 @@ jobs:
           # succeeded while GitHub release creation failed, and retrying
           # would cut another empty version bump.
           pnpm release:ci
+
+  # Mirror the npmjs release to GitHub Packages (issue #12; Pato, 18 Dec 2026):
+  # app frontends map @singleton-sd to npm.pkg.github.com (one registry per
+  # scope), so they can only install analytics-kit from there. This job never
+  # checks out or runs package code: it downloads the exact npmjs tarball,
+  # checks its integrity and publishes that file. Safe to re-run on its own
+  # (Re-run failed jobs): a version already on GitHub Packages is skipped.
+  # It also runs when the release job is skipped or fails (a chore(release) push or no
+  # releasable commits), which backfills the current npmjs latest.
+  mirror-github-packages:
+    needs: release
+    # Not gated on the release result: release can fail after npm publish
+    # (for example the GitHub Release step), and that version must still be
+    # mirrored. The job only reads npmjs, so it does not need release to pass.
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    name: mirror to GitHub Packages
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts
+          sparse-checkout-cone-mode: true
+
+      - name: Mirror npmjs latest to GitHub Packages
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bash scripts/mirror-to-github-packages.sh
