@@ -1,7 +1,12 @@
 import assert from 'node:assert/strict';
-import { describe, it } from 'node:test';
+import { describe, it, mock } from 'node:test';
 
-import { ATTRIBUTION_STORAGE_KEY, LEAD_INTAKE_URL, UTM_FIELD_MAX } from './constants.js';
+import {
+  ATTRIBUTION_STORAGE_KEY,
+  FETCH_TIMEOUT_MS,
+  LEAD_INTAKE_URL,
+  UTM_FIELD_MAX,
+} from './constants.js';
 import { capture } from './attribution.js';
 import {
   SAMPLE_CAPTURED_AT,
@@ -19,6 +24,24 @@ import {
   type LeadRequestBody,
 } from './leads.js';
 import { memoryStorage } from './memory-storage.js';
+
+function hideAbortSignalTimeout(): typeof AbortSignal.timeout {
+  const original = AbortSignal.timeout;
+  Object.defineProperty(AbortSignal, 'timeout', {
+    configurable: true,
+    writable: true,
+    value: undefined,
+  });
+  return original;
+}
+
+function restoreAbortSignalTimeout(original: typeof AbortSignal.timeout): void {
+  Object.defineProperty(AbortSignal, 'timeout', {
+    configurable: true,
+    writable: true,
+    value: original,
+  });
+}
 
 function jsonResponse(status: number, body: unknown = { id: 'job-1' }): Response {
   return new Response(JSON.stringify(body), {
@@ -202,6 +225,10 @@ describe('lead-intake client', () => {
     assert.equal(abort.ok, false);
     if (!abort.ok) {
       assert.equal(abort.kind, 'unavailable');
+      assert.equal(
+        abort.message,
+        'Lead intake is temporarily unavailable. Please try again later.',
+      );
     }
 
     const network = await submitLead(SAMPLE_LEAD_CALLER, async () => {
@@ -210,6 +237,108 @@ describe('lead-intake client', () => {
     assert.equal(network.ok, false);
     if (!network.ok) {
       assert.equal(network.kind, 'unavailable');
+      assert.equal(
+        network.message,
+        'We could not reach the server. Check your connection and try again.',
+      );
+    }
+  });
+
+  it('maps a TimeoutError rejection to the unavailable timeout message', async () => {
+    const timeout = new DOMException('The operation was aborted due to timeout', 'TimeoutError');
+    const result = await submitLead(SAMPLE_LEAD_CALLER, async (_url, init) => {
+      assert.ok(init?.signal, 'timeout signal should be passed to fetch');
+      throw timeout;
+    });
+    assert.equal(result.ok, false);
+    if (!result.ok) {
+      assert.equal(result.kind, 'unavailable');
+      assert.equal(
+        result.message,
+        'Lead intake is temporarily unavailable. Please try again later.',
+      );
+      assert.deepEqual(result.fields, []);
+    }
+  });
+
+  it('passes AbortSignal.timeout(FETCH_TIMEOUT_MS) to fetch', async () => {
+    const original = AbortSignal.timeout.bind(AbortSignal);
+    const delays: number[] = [];
+    AbortSignal.timeout = (milliseconds: number): AbortSignal => {
+      delays.push(milliseconds);
+      return original(milliseconds);
+    };
+    try {
+      const result = await submitLead(SAMPLE_LEAD_CALLER, async (_url, init) => {
+        assert.ok(init?.signal, 'timeout signal should be passed to fetch');
+        return jsonResponse(202, { id: 'job-1' });
+      });
+      assert.deepEqual(delays, [FETCH_TIMEOUT_MS]);
+      assert.equal(result.ok, true);
+    } finally {
+      AbortSignal.timeout = original;
+    }
+  });
+
+  it('still posts once when AbortSignal.timeout is missing', async () => {
+    const original = hideAbortSignalTimeout();
+    try {
+      let calls = 0;
+      const result = await submitLead(SAMPLE_LEAD_CALLER, async (_url, init) => {
+        calls += 1;
+        assert.ok(init?.signal, 'fallback timeout signal should be passed to fetch');
+        return jsonResponse(202, { id: 'job-1' });
+      });
+      assert.equal(calls, 1);
+      assert.equal(result.ok, true);
+      if (result.ok) {
+        assert.equal(result.id, 'job-1');
+      }
+    } finally {
+      restoreAbortSignalTimeout(original);
+    }
+  });
+
+  it('times out with a TimeoutError reason when AbortSignal.timeout is missing', async () => {
+    const original = hideAbortSignalTimeout();
+    mock.timers.enable({ apis: ['setTimeout'] });
+    try {
+      let abortName: string | undefined;
+      const fetchImpl: typeof fetch = async (_url, init) => {
+        const signal = init?.signal;
+        assert.ok(signal);
+        return await new Promise<Response>((_, reject) => {
+          const fail = (): void => {
+            const reason = signal.reason;
+            abortName =
+              typeof reason === 'object' && reason !== null && 'name' in reason
+                ? String((reason as { name?: unknown }).name)
+                : undefined;
+            reject(reason ?? new DOMException('Aborted', 'AbortError'));
+          };
+          if (signal.aborted) {
+            fail();
+            return;
+          }
+          signal.addEventListener('abort', fail, { once: true });
+        });
+      };
+      const resultPromise = submitLead(SAMPLE_LEAD_CALLER, fetchImpl);
+      mock.timers.tick(FETCH_TIMEOUT_MS);
+      const result = await resultPromise;
+      assert.equal(abortName, 'TimeoutError');
+      assert.equal(result.ok, false);
+      if (!result.ok) {
+        assert.equal(result.kind, 'unavailable');
+        assert.equal(
+          result.message,
+          'Lead intake is temporarily unavailable. Please try again later.',
+        );
+        assert.deepEqual(result.fields, []);
+      }
+    } finally {
+      mock.timers.reset();
+      restoreAbortSignalTimeout(original);
     }
   });
 });

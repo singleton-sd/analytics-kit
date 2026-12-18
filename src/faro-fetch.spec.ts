@@ -78,6 +78,27 @@ function jsonResponse(status: number, body: unknown): Response {
   });
 }
 
+function waitUntilAborted(signal: AbortSignal): Promise<void> {
+  if (signal.aborted) {
+    return Promise.resolve();
+  }
+  return new Promise((resolve, reject) => {
+    // AbortSignal.timeout() unrefs its timer; keep a ref'd fallback so the
+    // test runner does not drain the event loop before abort fires.
+    const fallback = setTimeout(() => {
+      reject(new Error('AbortSignal.timeout did not abort'));
+    }, 100);
+    signal.addEventListener(
+      'abort',
+      () => {
+        clearTimeout(fallback);
+        resolve();
+      },
+      { once: true },
+    );
+  });
+}
+
 async function configureAndLoad(pushes: FakePush[]): Promise<void> {
   setFaroSdkLoaderForTests(async () => fakeSdk(pushes));
   installWindow();
@@ -150,13 +171,35 @@ describe('fetchWithFailureReporting', () => {
     assert.equal(pushes.length, 0);
   });
 
-  it('reports AbortSignal.timeout as network/0', async () => {
+  it('does not report a plain AbortController.abort with no timeout marker', async () => {
+    const pushes: FakePush[] = [];
+    await configureAndLoad(pushes);
+    const controller = new AbortController();
+    controller.abort();
+    const error = controller.signal.reason;
+    await assert.rejects(
+      () =>
+        fetchWithFailureReporting(
+          'https://api.example.invalid/v1/x',
+          { signal: controller.signal },
+          {
+            endpoint: '/v1/x',
+            fetchImpl: async () => {
+              throw error;
+            },
+          },
+        ),
+      (thrown) => thrown === error,
+    );
+    await flushFaroReportingForTests();
+    assert.equal(pushes.length, 0);
+  });
+
+  it('reports AbortSignal.timeout as network/0 without flow', async () => {
     const pushes: FakePush[] = [];
     await configureAndLoad(pushes);
     const signal = AbortSignal.timeout(1);
-    await new Promise((resolve) => {
-      setTimeout(resolve, 20);
-    });
+    await waitUntilAborted(signal);
     const error = new DOMException('Aborted', 'AbortError');
     await assert.rejects(
       () =>
@@ -175,8 +218,124 @@ describe('fetchWithFailureReporting', () => {
     );
     await flushFaroReportingForTests();
     assert.equal(pushes.length, 1);
+    assert.equal(pushes[0]?.name, 'api_call_failed');
+    assert.deepEqual(pushes[0]?.attributes, {
+      kind: 'network',
+      page: PAGE,
+      status: '0',
+      endpoint: '/v1/x',
+    });
+  });
+
+  it('reports AbortSignal.timeout as waitlist_submit_failed only when a flow is given', async () => {
+    const pushes: FakePush[] = [];
+    await configureAndLoad(pushes);
+    const signal = AbortSignal.timeout(1);
+    await waitUntilAborted(signal);
+    const error = new DOMException('Aborted', 'AbortError');
+    await assert.rejects(
+      () =>
+        fetchWithFailureReporting(
+          'https://api.example.invalid/v1/x',
+          { signal },
+          {
+            endpoint: '/v1/x',
+            page: PAGE,
+            flow: 'waitlist_submit',
+            fetchImpl: async () => {
+              throw error;
+            },
+          },
+        ),
+      (thrown) => thrown === error,
+    );
+    await flushFaroReportingForTests();
+    assert.equal(pushes.length, 1);
+    assert.equal(pushes[0]?.name, 'waitlist_submit_failed');
+    assert.deepEqual(pushes[0]?.attributes, { kind: 'network', page: PAGE, status: '0' });
+    assert.equal(
+      pushes.some((push) => push.name === 'api_call_failed'),
+      false,
+    );
+  });
+
+  it('reports an explicit TimeoutError abort reason as network/0', async () => {
+    const pushes: FakePush[] = [];
+    await configureAndLoad(pushes);
+    const controller = new AbortController();
+    controller.abort(new DOMException('Timeout', 'TimeoutError'));
+    const error = controller.signal.reason;
+    await assert.rejects(
+      () =>
+        fetchWithFailureReporting(
+          'https://api.example.invalid/v1/x',
+          { signal: controller.signal },
+          {
+            endpoint: '/v1/x',
+            page: PAGE,
+            fetchImpl: async () => {
+              throw error;
+            },
+          },
+        ),
+      (thrown) => thrown === error,
+    );
+    await flushFaroReportingForTests();
+    assert.equal(pushes.length, 1);
+    assert.equal(pushes[0]?.name, 'api_call_failed');
     assert.equal(pushes[0]?.attributes.kind, 'network');
     assert.equal(pushes[0]?.attributes.status, '0');
+  });
+
+  it('reports AbortSignal.timeout on a Request when init has no signal', async () => {
+    const pushes: FakePush[] = [];
+    await configureAndLoad(pushes);
+    const signal = AbortSignal.timeout(1);
+    await waitUntilAborted(signal);
+    const request = new Request('https://api.example.invalid/v1/x', { signal });
+    const error = new DOMException('Aborted', 'AbortError');
+    await assert.rejects(
+      () =>
+        fetchWithFailureReporting(request, undefined, {
+          endpoint: '/v1/x',
+          page: PAGE,
+          fetchImpl: async () => {
+            throw error;
+          },
+        }),
+      (thrown) => thrown === error,
+    );
+    await flushFaroReportingForTests();
+    assert.equal(pushes.length, 1);
+    assert.equal(pushes[0]?.name, 'api_call_failed');
+    assert.equal(pushes[0]?.attributes.kind, 'network');
+    assert.equal(pushes[0]?.attributes.status, '0');
+  });
+
+  it('does not use a Request signal when init.signal is explicitly null', async () => {
+    const pushes: FakePush[] = [];
+    await configureAndLoad(pushes);
+    const signal = AbortSignal.timeout(1);
+    await waitUntilAborted(signal);
+    const request = new Request('https://api.example.invalid/v1/x', { signal });
+    const error = new DOMException('Aborted', 'AbortError');
+    await assert.rejects(
+      () =>
+        fetchWithFailureReporting(
+          request,
+          { signal: null },
+          {
+            endpoint: '/v1/x',
+            page: PAGE,
+            fetchImpl: async () => {
+              throw error;
+            },
+          },
+        ),
+      (thrown) => thrown === error,
+    );
+    await flushFaroReportingForTests();
+    assert.equal(pushes.length, 0);
   });
 
   it('maps 429 to rate_limit', async () => {

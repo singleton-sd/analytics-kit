@@ -47,8 +47,11 @@ alwaysApply: true
   (user-input only); `403` + `turnstile_failed` → turnstile; everything else
   (including 401/404/415 and 403 `origin_not_allowed`) → server so they alert.
 - `mapFetchErrorToFailure`: TypeError / CORS / network → `{kind:'network', status:0}`.
-  `TimeoutError` / `AbortSignal.timeout` / `{timedOut:true}` → network/`0`.
-  A caller-initiated `AbortError` returns `null` and sends nothing.
+  Timeout abort (reason name `TimeoutError` from `AbortSignal.timeout()` or
+  `controller.abort` with a `TimeoutError` reason) → network/`0`. A caller
+  cancel or a plain abort with no timeout marker returns `null` and sends
+  nothing. `{ timedOut: true }` is internal wrapper plumbing, not a
+  caller-facing marker.
 - `page` is a stable label. Default `unknown`. The library must never invent
   `test`. `endpoint` is a sanitised route template (no origin, query, fragment,
   ids, or emails), clipped to 100 characters.
