@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.2](https://github.com/singleton-sd/analytics-kit/compare/0.3.1...0.3.2) (2026-12-18)
+
+### Bug Fixes
+
+* document the TimeoutError timeout-abort marker and move submitLead onto it ([20b6e47](https://github.com/singleton-sd/analytics-kit/commit/20b6e4784764e578156d6b2fbe5a0649c3f9bf21))
+* fall back when AbortSignal.timeout is missing ([2fc02fe](https://github.com/singleton-sd/analytics-kit/commit/2fc02fe051e164ddaaef72a1943e89b8020d4b67))
+
 ## [0.3.1](https://github.com/singleton-sd/analytics-kit/compare/0.3.0...0.3.1) (2026-12-17)
 
 ## [0.3.0](https://github.com/singleton-sd/analytics-kit/compare/0.2.3...0.3.0) (2026-12-14)
