@@ -71,5 +71,6 @@ describe('release workflow (.github#110 split)', () => {
     assert.match(publish, /\[\[ "\$\{tip\}" == "\$\{PREPARED_SHA\}" \]\]/);
     assert.match(publish, /push --atomic --no-verify origin HEAD:main "refs\/tags\/\$\{VERSION\}"/);
     assert.match(publish, /chore\(release\): v\$\{VERSION\} \[skip ci\]/);
+    assert.match(publish, /is not one major, minor or patch step above/);
   });
 });

@@ -192,6 +192,14 @@ jobs:
             || fail "Prepared package name '${PACKAGE}' is not the repo's."
           [[ "$(jq -r .version "${files}/package.json")" == "${VERSION}" ]] \
             || fail "package.json version is not ${VERSION}."
+          # One release-it step above main: X+1.0.0, X.Y+1.0 or X.Y.Z+1.
+          head_version="$(git show "${PREPARED_SHA}:package.json" | jq -r .version)"
+          [[ "${head_version}" =~ ${semver} ]] || fail "main's package.json version is not X.Y.Z: '${head_version}'."
+          IFS=. read -r ma mi pa <<<"${head_version}"
+          case "${VERSION}" in
+            "$((ma + 1)).0.0" | "${ma}.$((mi + 1)).0" | "${ma}.${mi}.$((pa + 1))") ;;
+            *) fail "${VERSION} is not one major, minor or patch step above ${head_version}." ;;
+          esac
           # package.json: only the version line may change.
           version_line='^[[:space:]]*"version"[[:space:]]*:[[:space:]]*"[^"]*"[[:space:]]*,?[[:space:]]*$'
           head_pkg="$(mktemp)"
@@ -331,7 +339,7 @@ jobs:
     # Not gated on the publish result: publish can fail after npm publish
     # (for example the GitHub Release step), and that version must still be
     # mirrored. The job only reads npmjs, so it does not need publish to pass.
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
     name: mirror to GitHub Packages
     permissions:
