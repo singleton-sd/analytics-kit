@@ -136,6 +136,8 @@ jobs:
           path: ${{ runner.temp }}/release-files/
           if-no-files-found: error
           retention-days: 1
+          # 'Re-run all jobs' uploads again under the same name.
+          overwrite: true
 
   publish:
     # Runs no repo code. Holds id-token: write for npm Trusted Publishing and the
