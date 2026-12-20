@@ -233,7 +233,19 @@ jobs:
           n="$(wc -l < "${old}")"
           (( n == 0 )) || tail -n "${n}" "${new}" | cmp -s - "${old}" \
             || fail "CHANGELOG.md changes existing lines; only new lines at the top are allowed."
-          # Tarball: its package.json is the prepared one.
+          # Tarball: only regular files and directories under package/, no
+          # duplicate, dot or empty path parts (npm unpacks with strip 1 and
+          # a later entry wins), and its package.json is the prepared one.
+          tgz_file="${files}/${TARBALL}"
+          [[ -f "${tgz_file}" && ! -L "${tgz_file}" ]] || fail "${TARBALL} is not a regular file."
+          entries="$(tar -tzf "${tgz_file}")" || fail "Cannot list ${TARBALL}."
+          [[ -z "$(LC_ALL=C sort <<<"${entries}" | uniq -d)" ]] || fail "${TARBALL} repeats a path."
+          while IFS= read -r entry; do
+            [[ "${entry}" == package/* && "${entry}" != *//* ]] || fail "${TARBALL} has an entry outside package/: ${entry}"
+            [[ ! "${entry}" =~ (^|/)\.\.?(/|$) ]] || fail "${TARBALL} has a dot path part: ${entry}"
+          done <<<"${entries}"
+          [[ -z "$(tar -tvzf "${tgz_file}" | cut -c1 | grep -v '^[-d]$' || true)" ]] \
+            || fail "${TARBALL} has links or special files."
           tar_pkg="$(mktemp)"
           tar -xOzf "${files}/${TARBALL}" package/package.json > "${tar_pkg}"
           cmp -s "${tar_pkg}" "${files}/package.json" \
