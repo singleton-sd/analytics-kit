@@ -74,6 +74,17 @@ jobs:
           after="$(node -p 'require("./package.json").version')"
           released=false
           [[ "${after}" == "${before}" ]] || released=true
+          # publish commits only these files: the bump must not touch others.
+          changed="$(git status --porcelain --untracked-files=all | LC_ALL=C sort)"
+          if [[ "${released}" == true ]]; then
+            expected="$(printf ' M %s\n' CHANGELOG.md package.json | LC_ALL=C sort)"
+          else
+            expected=""
+          fi
+          if [[ "${changed}" != "${expected}" ]]; then
+            echo "::error::release-it changed unexpected files: ${changed//$'\n'/, }" >&2
+            exit 1
+          fi
           echo "Version ${before} -> ${after} (released=${released}) at ${sha}"
           echo "sha=${sha}" >> "$GITHUB_OUTPUT"
           echo "released=${released}" >> "$GITHUB_OUTPUT"
@@ -269,6 +280,7 @@ jobs:
       - name: Mint singleton-release App token (Key Vault over OIDC)
         id: app-token
         # Org-owned shared action on the moving v1 tag, like every .github@v1 caller.
+        # It scopes the token itself: owner, this repository, contents: write only.
         uses: singleton-sd/.github/actions/release-app-token@v1 # zizmor: ignore[unpinned-uses]
         with:
           app-id: ${{ vars.RELEASE_APP_ID }}
