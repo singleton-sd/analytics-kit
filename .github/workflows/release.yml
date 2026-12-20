@@ -1,5 +1,21 @@
 name: Release
 
+# Releases bump package.json and CHANGELOG.md, commit `chore(release): v<version>
+# [skip ci]` to main, push the annotated `<version>` tag, publish to npm (Trusted
+# Publishing, OIDC) and open a GitHub Release (.github#110, .github#118).
+#
+# prepare: untrusted. Dependencies and repo scripts run here (install, release-it
+# bump, lint, typecheck, test, build, pack). No secrets, no App token, no id-token.
+# publish: runs no repo code (no install, no node/pnpm/npx from the repo, no repo
+# scripts or hooks). It checks prepare's artifact with bash, git, jq and tar,
+# commits and tags it, reads the singleton-release App key from Key Vault over
+# main-only OIDC (singleton-sd/.github actions/release-app-token), publishes the
+# prepared tarball with --ignore-scripts, then pushes.
+# The split keeps credentials away from repo code. It does not prove the built
+# dist/ is clean: publish checks the tarball's package.json, not its code.
+# The push uses the App (on the main ruleset bypass list). Never a PAT, never an
+# npm access token, never GITHUB_TOKEN for the push (GH013).
+
 on:
   push:
     branches: [main]
@@ -9,46 +25,26 @@ concurrency:
   group: release-main
   cancel-in-progress: false
 
-# Git push, tag, and GitHub Release use the singleton-release GitHub App
-# (on the main ruleset bypass list). Default GITHUB_TOKEN is contents:read
-# for checkout plus id-token:write for npm Trusted Publishing (OIDC).
-# Never a PAT, never an npm access token, never fall back to GITHUB_TOKEN
-# for the push — that hits GH013.
 permissions:
   contents: read
-  id-token: write
 
 jobs:
-  release:
-    if: "${{ github.event_name == 'workflow_dispatch' || !startsWith(github.event.head_commit.message, 'chore(release):') }}"
+  prepare:
+    if: "${{ github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || !startsWith(github.event.head_commit.message, 'chore(release):')) }}"
     runs-on: ubuntu-latest
-    name: release-it
+    name: prepare (untrusted)
     permissions:
       contents: read
-      id-token: write
+    outputs:
+      released: ${{ steps.bump.outputs.released }}
+      sha: ${{ steps.bump.outputs.sha }}
+      version: ${{ steps.pack.outputs.version }}
+      package: ${{ steps.pack.outputs.package }}
+      tarball: ${{ steps.pack.outputs.tarball }}
     steps:
-      - name: Require singleton-release GitHub App credentials
-        env:
-          RELEASE_APP_ID: ${{ vars.RELEASE_APP_ID }}
-          RELEASE_APP_PRIVATE_KEY: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
-        run: |
-          set -euo pipefail
-          missing=()
-          if [[ -z "${RELEASE_APP_ID}" ]]; then
-            missing+=('vars.RELEASE_APP_ID')
-          fi
-          if [[ -z "${RELEASE_APP_PRIVATE_KEY}" ]]; then
-            missing+=('secrets.RELEASE_APP_PRIVATE_KEY')
-          fi
-          if ((${#missing[@]} > 0)); then
-            echo "Refusing to release: missing ${missing[*]}." >&2
-            echo "Install the singleton-release GitHub App, set those values, and add the app to the main branch ruleset bypass list." >&2
-            echo "Do not fall back to GITHUB_TOKEN: it cannot push to main under the CodeRabbit required ruleset (GH013)." >&2
-            exit 1
-          fi
-
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
+          ref: main
           fetch-depth: 0
           persist-credentials: false
 
@@ -60,12 +56,27 @@ jobs:
         with:
           node-version: 22
           cache: pnpm
-          # Do not set registry-url here. Trusted Publishing uses OIDC; setup-node
-          # would write ~/.npmrc with always-auth and an empty _authToken, which
-          # npm ≥11.5 rejects as Unknown user config / a bogus --//registry flag.
+          # Do not set registry-url: it writes an auth ~/.npmrc that breaks OIDC.
 
       - name: Install
         run: pnpm install --frozen-lockfile
+
+      - name: Bump version and changelog (release-it, no commit, tag, push or publish)
+        id: bump
+        run: |
+          set -euo pipefail
+          sha="$(git rev-parse HEAD)"
+          before="$(node -p 'require("./package.json").version')"
+          git config --local user.name "singleton-release[bot]"
+          git config --local user.email "356768209+singleton-release[bot]@users.noreply.github.com"
+          pnpm exec release-it --ci --no-git.commit --no-git.tag --no-git.push \
+            --no-npm.publish --no-github.release
+          after="$(node -p 'require("./package.json").version')"
+          released=false
+          [[ "${after}" == "${before}" ]] || released=true
+          echo "Version ${before} -> ${after} (released=${released}) at ${sha}"
+          echo "sha=${sha}" >> "$GITHUB_OUTPUT"
+          echo "released=${released}" >> "$GITHUB_OUTPUT"
 
       - name: Quality checks
         run: |
@@ -75,72 +86,237 @@ jobs:
           pnpm test
           pnpm build
 
-      # Trusted Publishing needs npm ≥ 11.5.1. Pin exactly: npm@latest currently
-      # pulls 12.x, and release-it + publishConfig.registry previously produced
-      # a single argv token that npm 12 rejected as --//registry.npmjs.org.
+      - name: Pack
+        id: pack
+        if: steps.bump.outputs.released == 'true'
+        run: |
+          set -euo pipefail
+          fail() { echo "::error::$*" >&2; exit 1; }
+          version="$(node -p 'require("./package.json").version')"
+          package="$(node -p 'require("./package.json").name')"
+          semver='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
+          [[ "${version}" =~ ${semver} ]] || fail "package.json version is not X.Y.Z: '${version}'."
+          out="${RUNNER_TEMP}/release-files"
+          mkdir -p "${out}"
+          tarball="$(npm pack --ignore-scripts --pack-destination "${out}" | tail -n1)"
+          expected="singleton-sd-analytics-kit-${version}.tgz"
+          [[ "${tarball}" == "${expected}" ]] || fail "Tarball '${tarball}' is not ${expected}."
+          cp package.json CHANGELOG.md "${out}/"
+          ver_re="$(printf '%s' "${version}" | sed -e 's/[][().*^$+?{|]/\\&/g')"
+          awk -v ver_re="${ver_re}" '
+            /^## / {
+              if (found) exit
+              if ($0 ~ "^## \\[" ver_re "\\]" || $0 ~ "^## " ver_re "([ (]|$)") found=1
+              else next
+            }
+            found { print }
+          ' CHANGELOG.md > "${out}/release-notes.md"
+          [[ -s "${out}/release-notes.md" ]] || fail "CHANGELOG.md has no ## section for ${version}."
+          {
+            echo "version=${version}"
+            echo "package=${package}"
+            echo "tarball=${tarball}"
+          } >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: steps.bump.outputs.released == 'true'
+        with:
+          name: release-files
+          path: ${{ runner.temp }}/release-files/
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    # Runs no repo code. Holds id-token: write for npm Trusted Publishing and the
+    # Key Vault login (main-only federated credential).
+    needs: prepare
+    if: needs.prepare.outputs.released == 'true' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    name: publish (no repo code)
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: release-files
+          path: ${{ runner.temp }}/release-files
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          # No cache and no registry-url: nothing is installed from the repo.
+
+      # Trusted Publishing needs npm >= 11.5.1. Pinned exactly (npm 12 broke
+      # publishConfig.registry handling before).
       - name: Upgrade npm for OIDC publish
+        working-directory: ${{ runner.temp }}
         run: |
           set -euo pipefail
           npm install -g npm@11.5.1
           npm --version
-          # Fail closed if a leftover auth rc would short-circuit OIDC.
-          # Do not print the file: it may contain credentials.
-          if [[ -f "$HOME/.npmrc" ]] && grep -qE 'always-auth|^//registry\.npmjs\.org' "$HOME/.npmrc"; then
-            echo "Refusing to publish with an auth .npmrc that Trusted Publishing does not need: $HOME/.npmrc" >&2
-            exit 1
-          fi
+          for npmrc in "$(npm config get userconfig)" "$(npm config get globalconfig)"; do
+            if [[ -f "$npmrc" ]] && grep -qE 'always-auth|^//registry\.npmjs\.org|_authToken' "$npmrc"; then
+              echo "Refusing to publish with an auth .npmrc: $npmrc" >&2
+              exit 1
+            fi
+          done
 
-      - uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2.2.2
+      - name: Verify prepared release
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+          PACKAGE: ${{ needs.prepare.outputs.package }}
+          TARBALL: ${{ needs.prepare.outputs.tarball }}
+          PREPARED_SHA: ${{ needs.prepare.outputs.sha }}
+        run: |
+          set -euo pipefail
+          fail() { echo "::error::$*" >&2; exit 1; }
+          files="${RUNNER_TEMP}/release-files"
+          semver='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
+          [[ "${VERSION}" =~ ${semver} ]] || fail "Prepared version is not X.Y.Z: '${VERSION}'."
+          [[ "${PREPARED_SHA}" =~ ^[0-9a-f]{40}$ ]] || fail "Prepared sha is not a commit id."
+          [[ "${TARBALL}" == "singleton-sd-analytics-kit-${VERSION}.tgz" ]] \
+            || fail "Tarball '${TARBALL}' is not singleton-sd-analytics-kit-${VERSION}.tgz."
+          [[ "$(git rev-parse HEAD)" == "${PREPARED_SHA}" ]] \
+            || fail "main moved after prepare; the newer run releases it."
+          listing="$(cd "${files}" && find . -mindepth 1 -printf '%y %P\n' | LC_ALL=C sort)"
+          want="$(printf 'f %s\n' CHANGELOG.md package.json release-notes.md "${TARBALL}" | LC_ALL=C sort)"
+          [[ "${listing}" == "${want}" ]] || fail "Unexpected artifact contents: ${listing//$'\n'/, }"
+          [[ "${PACKAGE}" == "$(git show "${PREPARED_SHA}:package.json" | jq -r .name)" ]] \
+            || fail "Prepared package name '${PACKAGE}' is not the repo's."
+          [[ "$(jq -r .version "${files}/package.json")" == "${VERSION}" ]] \
+            || fail "package.json version is not ${VERSION}."
+          # package.json: only the version line may change.
+          version_line='^[[:space:]]*"version"[[:space:]]*:[[:space:]]*"[^"]*"[[:space:]]*,?[[:space:]]*$'
+          head_pkg="$(mktemp)"
+          git show "${PREPARED_SHA}:package.json" > "${head_pkg}"
+          [[ "$(grep -cE "${version_line}" "${files}/package.json")" == 1 ]] \
+            || fail "prepared package.json must have exactly one version line."
+          [[ "$(grep -cE "${version_line}" "${head_pkg}")" == 1 ]] \
+            || fail "HEAD package.json must have exactly one version line."
+          cmp -s <(grep -vE "${version_line}" "${files}/package.json") \
+            <(grep -vE "${version_line}" "${head_pkg}") \
+            || fail "Prepared package.json changes more than the version line."
+          # CHANGELOG.md: same title line, only new lines inserted below it.
+          old="$(mktemp)"; new="$(mktemp)"
+          git show "${PREPARED_SHA}:CHANGELOG.md" > "${old}"
+          cp "${files}/CHANGELOG.md" "${new}"
+          [[ -s "${old}" && -s "${new}" ]] || fail "CHANGELOG.md is empty."
+          [[ "$(head -n1 "${old}")" == "$(head -n1 "${new}")" ]] \
+            || fail "CHANGELOG.md title must be byte-identical to ${PREPARED_SHA}."
+          sed -i 1d "${old}" "${new}"
+          n="$(wc -l < "${old}")"
+          (( n == 0 )) || tail -n "${n}" "${new}" | cmp -s - "${old}" \
+            || fail "CHANGELOG.md changes existing lines; only new lines at the top are allowed."
+          # Tarball: its package.json is the prepared one.
+          tar_pkg="$(mktemp)"
+          tar -xOzf "${files}/${TARBALL}" package/package.json > "${tar_pkg}"
+          cmp -s "${tar_pkg}" "${files}/package.json" \
+            || fail "Tarball package.json does not match the prepared package.json."
+          # Release notes: exactly the CHANGELOG section for this version.
+          ver_re="$(printf '%s' "${VERSION}" | sed -e 's/[][().*^$+?{|]/\\&/g')"
+          derived="${RUNNER_TEMP}/github-release-notes.md"
+          awk -v ver_re="${ver_re}" '
+            /^## / {
+              if (found) exit
+              if ($0 ~ "^## \\[" ver_re "\\]" || $0 ~ "^## " ver_re "([ (]|$)") found=1
+              else next
+            }
+            found { print }
+          ' "${files}/CHANGELOG.md" > "${derived}"
+          [[ -s "${derived}" ]] || fail "CHANGELOG.md has no ## section for ${VERSION}."
+          cmp -s "${derived}" "${files}/release-notes.md" \
+            || fail "release-notes.md does not match the CHANGELOG section for ${VERSION}."
+          # shellcheck disable=SC2016 # backticks are Markdown, not command substitution
+          printf '\n📦 [`%s@%s`](https://www.npmjs.com/package/%s/v/%s)\n' \
+            "${PACKAGE}" "${VERSION}" "${PACKAGE}" "${VERSION}" >> "${derived}"
+
+      - name: Commit and tag the prepared release
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+          PACKAGE: ${{ needs.prepare.outputs.package }}
+        run: |
+          set -euo pipefail
+          fail() { echo "::error::$*" >&2; exit 1; }
+          files="${RUNNER_TEMP}/release-files"
+          git rev-parse -q --verify "refs/tags/${VERSION}" >/dev/null \
+            && fail "Tag ${VERSION} already exists."
+          code="$(curl -sS --connect-timeout 10 --max-time 30 -o /dev/null -w '%{http_code}' \
+            "https://registry.npmjs.org/${PACKAGE/\//%2f}/${VERSION}")" || fail "npm registry probe failed."
+          [[ "${code}" == 404 ]] || fail "npm registry returned ${code} for ${PACKAGE}@${VERSION}; refusing to release."
+          git config --local user.name "singleton-release[bot]"
+          git config --local user.email "356768209+singleton-release[bot]@users.noreply.github.com"
+          git config --local core.hooksPath /dev/null
+          cp "${files}/package.json" "${files}/CHANGELOG.md" .
+          git add package.json CHANGELOG.md
+          git commit --quiet --no-verify -m "chore(release): v${VERSION} [skip ci]"
+          git tag -a "${VERSION}" -m "Release ${VERSION}"
+
+      - name: Mint singleton-release App token (Key Vault over OIDC)
         id: app-token
+        # Org-owned shared action on the moving v1 tag, like every .github@v1 caller.
+        uses: singleton-sd/.github/actions/release-app-token@v1 # zizmor: ignore[unpinned-uses]
         with:
           app-id: ${{ vars.RELEASE_APP_ID }}
+          azure-client-id: ${{ vars.AZURE_RELEASE_CLIENT_ID }}
+          azure-tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          azure-subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+          key-vault-name: ${{ vars.AZURE_RELEASE_KEY_VAULT_NAME }}
           private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
-          owner: singleton-sd
           repositories: ${{ github.event.repository.name }}
-          # Restrict the installation token: contents covers commits, tags,
-          # and GitHub Releases. Do not omit this or the token inherits every
-          # permission the App installation holds.
-          permission-contents: write
 
-      - name: Get GitHub App user ID
-        id: app-user
+      - name: Check main is still the prepared commit
+        env:
+          APP_TOKEN: ${{ steps.app-token.outputs.token }}
+          PREPARED_SHA: ${{ needs.prepare.outputs.sha }}
+        run: |
+          set -euo pipefail
+          fail() { echo "::error::$*" >&2; exit 1; }
+          auth="$(printf 'x-access-token:%s' "${APP_TOKEN}" | base64 -w0)"
+          echo "::add-mask::${auth}"
+          header="http.https://github.com/.extraheader=AUTHORIZATION: basic ${auth}"
+          tip="$(git -c "${header}" ls-remote origin refs/heads/main | cut -f1)"
+          [[ "${tip}" == "${PREPARED_SHA}" ]] || fail "main moved to ${tip}; the newer run releases it."
+
+      # Same order as release-it: npm publish before the push, so a failed
+      # publish leaves main and the tags untouched and the run can be re-run.
+      - name: Publish the prepared tarball to npm (OIDC)
+        env:
+          TARBALL: ${{ needs.prepare.outputs.tarball }}
+        run: |
+          set -euo pipefail
+          tgz_path="${RUNNER_TEMP}/release-files/${TARBALL}"
+          cd "$(mktemp -d)"
+          npm publish "${tgz_path}" --ignore-scripts --access public --provenance
+
+      # A push that fails after publish needs a manual push of the tag and
+      # commit (npm versions are immutable); do not re-run the job.
+      - name: Push release commit and tag
+        env:
+          APP_TOKEN: ${{ steps.app-token.outputs.token }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          set -euo pipefail
+          auth="$(printf 'x-access-token:%s' "${APP_TOKEN}" | base64 -w0)"
+          echo "::add-mask::${auth}"
+          header="http.https://github.com/.extraheader=AUTHORIZATION: basic ${auth}"
+          git -c "${header}" push --atomic --no-verify origin HEAD:main "refs/tags/${VERSION}"
+
+      - name: Create GitHub Release
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
-          APP_SLUG: ${{ steps.app-token.outputs.app-slug }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.prepare.outputs.version }}
         run: |
           set -euo pipefail
-          user_id="$(gh api "/users/${APP_SLUG}[bot]" --jq .id)"
-          echo "user-id=${user_id}" >> "$GITHUB_OUTPUT"
-
-      - name: Configure git identity
-        env:
-          APP_SLUG: ${{ steps.app-token.outputs.app-slug }}
-          APP_USER_ID: ${{ steps.app-user.outputs.user-id }}
-        run: |
-          set -euo pipefail
-          git config user.name "${APP_SLUG}[bot]"
-          git config user.email "${APP_USER_ID}+${APP_SLUG}[bot]@users.noreply.github.com"
-
-      - name: Release
-        env:
-          GITHUB_TOKEN: ${{ steps.app-token.outputs.token }}
-          GH_TOKEN: ${{ steps.app-token.outputs.token }}
-          GIT_AUTHOR_NAME: ${{ format('{0}[bot]', steps.app-token.outputs.app-slug) }}
-          GIT_AUTHOR_EMAIL: ${{ format('{0}+{1}[bot]@users.noreply.github.com', steps.app-user.outputs.user-id, steps.app-token.outputs.app-slug) }}
-          GIT_COMMITTER_NAME: ${{ format('{0}[bot]', steps.app-token.outputs.app-slug) }}
-          GIT_COMMITTER_EMAIL: ${{ format('{0}+{1}[bot]@users.noreply.github.com', steps.app-user.outputs.user-id, steps.app-token.outputs.app-slug) }}
-        run: |
-          set -euo pipefail
-
-          git remote set-url origin \
-            "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
-
-          bash ./scripts/release-sync-validated-main.sh
-
-          # Do not retry failed runs: commit/tag/push may already have
-          # succeeded while GitHub release creation failed, and retrying
-          # would cut another empty version bump.
-          pnpm release:ci
+          gh release create "${VERSION}" --verify-tag --title "v${VERSION}" \
+            --notes-file "${RUNNER_TEMP}/github-release-notes.md" -R "$GH_REPO"
 
   # Mirror the npmjs release to GitHub Packages (issue #12; Pato, 18 Dec 2026):
   # app frontends map @singleton-sd to npm.pkg.github.com (one registry per
@@ -148,13 +324,13 @@ jobs:
   # checks out or runs package code: it downloads the exact npmjs tarball,
   # checks its integrity and publishes that file. Safe to re-run on its own
   # (Re-run failed jobs): a version already on GitHub Packages is skipped.
-  # It also runs when the release job is skipped or fails (a chore(release) push or no
+  # It also runs when the release jobs are skipped or fail (a chore(release) push or no
   # releasable commits), which backfills the current npmjs latest.
   mirror-github-packages:
-    needs: release
-    # Not gated on the release result: release can fail after npm publish
+    needs: [prepare, publish]
+    # Not gated on the publish result: publish can fail after npm publish
     # (for example the GitHub Release step), and that version must still be
-    # mirrored. The job only reads npmjs, so it does not need release to pass.
+    # mirrored. The job only reads npmjs, so it does not need publish to pass.
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     name: mirror to GitHub Packages

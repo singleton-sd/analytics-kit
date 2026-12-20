@@ -1,9 +1,13 @@
 /**
  * Releases commit the version bump and CHANGELOG.md to main, push the
  * annotated `X.Y.Z` tag, publish to npm, and open a GitHub Release.
- * The CI job authenticates as the singleton-release GitHub App so the
- * push can bypass the CodeRabbit required ruleset. Never a PAT, never
- * an npm access token, never the default GITHUB_TOKEN for that push (GH013).
+ * In CI (.github/workflows/release.yml, .github#110) release-it only bumps
+ * package.json and CHANGELOG.md in the untrusted `prepare` job. The
+ * `publish` job runs no repo code: it commits, tags and pushes as the
+ * singleton-release GitHub App, publishes the packed tarball and opens the
+ * GitHub Release, mirroring the git, npm and github settings below. Keep
+ * the two in step. Never a PAT, never an npm access token, never the
+ * default GITHUB_TOKEN for that push (GH013).
  *
  * npm Trusted Publishing (OIDC) supplies provenance automatically; the
  * publish args still pass `--provenance` and `--access public` so a
