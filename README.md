@@ -97,6 +97,23 @@ The request is `POST https://api.singletonsd.com/v1/leads` with
 `Content-Type: application/json` and `credentials: "omit"`. Success is HTTP 202. The Turnstile field name is `turnstileToken` only. The honeypot field name
 is `website`.
 
+A failure has `kind`, `message` and `fields`, and these when they apply:
+
+| Field                  | Meaning                                                                                                      |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `status`               | HTTP status. Missing when no response arrived.                                                               |
+| `code`                 | The `error` value of the response, such as `turnstile_failed`.                                               |
+| `needsNewSubmissionId` | `true` after a rejected Turnstile token or a 409: make a new `submissionId`, reset the widget.               |
+| `retryAfterSeconds`    | Delay from `Retry-After` on a 429 or 503. A browser sees that header only if intake exposes it through CORS. |
+
+To report failures to Faro, call `configureFaroReporting` once and pass a flow
+name. Each failed request sends one `<flow>_failed` event, without form data. Do
+not report the same failure again yourself.
+
+```ts
+await submitLead(lead, undefined, { flow: 'contact_submit', page: 'contact' });
+```
+
 ## `initAnalytics`
 
 Call `initAnalytics` once per page with the website ID from that site's Umami

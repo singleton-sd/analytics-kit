@@ -68,4 +68,22 @@ describe('Faro lazy chunk budget', () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  it('keeps Faro out of a single-file bundle that only sends leads', async () => {
+    const result = await esbuild.build({
+      bundle: true,
+      format: 'iife',
+      minify: true,
+      platform: 'browser',
+      stdin: {
+        contents: `import { submitLead } from './index.js';\nwindow.send = submitLead;\n`,
+        resolveDir: distDir,
+      },
+      write: false,
+    });
+    const source = result.outputFiles[0]?.text ?? '';
+    assert.ok(source.includes('/v1/leads'));
+    assert.equal(source.includes('initializeFaro'), false);
+    assert.ok(source.length < 10 * 1024, `${source.length} bytes`);
+  });
 });

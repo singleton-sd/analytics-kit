@@ -1,3 +1,4 @@
+import { setFlowReporter } from './faro-flow.js';
 import { resolveFaroEnvironment, type FaroEnvironment } from './faro-env.js';
 import { sanitiseEndpointTemplate, type FaroFailureKind } from './faro-map.js';
 import type { LeadFormType } from './leads.js';
@@ -271,6 +272,7 @@ export function configureFaroReporting(options: FaroReportingOptions): void {
       return;
     }
     stored = next;
+    setFlowReporter(reportFlowFailed);
   } catch {
     // never throw
   }
@@ -332,6 +334,7 @@ export function setFaroSdkLoaderForTests(loader?: () => Promise<FaroSdkModule>):
 }
 
 export function resetFaroReportingForTests(): void {
+  setFlowReporter(undefined);
   stored = undefined;
   client = undefined;
   initPromise = undefined;

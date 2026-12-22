@@ -14,6 +14,8 @@ import {
   LEAD_TURNSTILE_TOKEN_MAX,
   LEAD_WEBSITE_MAX,
 } from './constants.js';
+import { reportFlow } from './faro-flow.js';
+import { mapFetchErrorToFailure, mapStatusToKind, type FaroFailureKind } from './faro-map.js';
 import { clip, omitUndefined, present } from './strings.js';
 
 export type LeadFormType = 'contact' | 'waitlist';
@@ -70,6 +72,21 @@ export type LeadSubmitFailure = {
   kind: 'validation' | 'unavailable' | 'retry';
   message: string;
   fields: string[];
+  /** HTTP status. Missing when no response arrived. */
+  status?: number;
+  /** The `error` value of the response body, such as `turnstile_failed`. */
+  code?: string;
+  /** Before the next attempt, make a new `submissionId` and get a new Turnstile token. */
+  needsNewSubmissionId?: true;
+  /** From `Retry-After` on a 429 or 503. */
+  retryAfterSeconds?: number;
+};
+
+export type LeadSubmitOptions = AttributionOptions & {
+  /** When the request fails, send one `<flow>_failed` event to Faro. */
+  flow?: string;
+  /** Page label for that event. */
+  page?: string;
 };
 
 export type LeadSubmitResult = LeadSubmitSuccess | LeadSubmitFailure;
@@ -132,7 +149,45 @@ function validationMessage(fields: string[]): string {
   return `Please check: ${labels.join(', ')}.`;
 }
 
-export function mapLeadHttpError(status: number, data: unknown): LeadSubmitFailure {
+const HTTP_DATE = /^[a-z]{3}, \d{2} [a-z]{3} \d{4} \d{2}:\d{2}:\d{2} GMT$/i;
+
+function parseRetryAfter(value: string | null | undefined): number | undefined {
+  const text = value?.trim();
+  if (!text) {
+    return undefined;
+  }
+  if (/^\d+$/.test(text)) {
+    return Number(text);
+  }
+  const at = HTTP_DATE.test(text) ? Date.parse(text) : NaN;
+  return Number.isNaN(at) ? undefined : Math.max(0, Math.ceil((at - Date.now()) / 1000));
+}
+
+export function mapLeadHttpError(
+  status: number,
+  data: unknown,
+  retryAfter?: string | null,
+): LeadSubmitFailure {
+  const { code } = parseLeadErrorBody(data);
+  const failure: LeadSubmitFailure = { ...describeHttpError(status, data), status };
+  if (code) {
+    failure.code = code;
+  }
+  // Intake checks Turnstile once per submission ID, so a new token needs a new ID.
+  // A 403 without a readable code may be a rejected token too.
+  if ((status === 403 && (code === 'turnstile_failed' || !code)) || status === 409) {
+    failure.needsNewSubmissionId = true;
+  }
+  if (status === 429 || status === 503) {
+    const seconds = parseRetryAfter(retryAfter);
+    if (seconds !== undefined) {
+      failure.retryAfterSeconds = seconds;
+    }
+  }
+  return failure;
+}
+
+function describeHttpError(status: number, data: unknown): LeadSubmitFailure {
   const { code, fields } = parseLeadErrorBody(data);
 
   if (status === 400) {
@@ -266,7 +321,7 @@ export function buildLeadRequest(input: LeadInput, options?: AttributionOptions)
 export async function submitLead(
   input: LeadInput,
   fetchImpl: typeof fetch = fetch,
-  options?: AttributionOptions,
+  options?: LeadSubmitOptions,
 ): Promise<LeadSubmitResult> {
   const body = buildLeadRequest(input, options);
   if (leadRequestBytes(body) > LEAD_BODY_MAX_BYTES) {
@@ -277,6 +332,12 @@ export async function submitLead(
       fields: ['message'],
     };
   }
+
+  const report = (kind: FaroFailureKind, status: number): void => {
+    if (options?.flow) {
+      reportFlow(options.flow, { kind, status, page: options.page ?? '' });
+    }
+  };
 
   const timeout = abortAfter(FETCH_TIMEOUT_MS);
   try {
@@ -309,8 +370,14 @@ export async function submitLead(
       return { ok: true, id };
     }
 
-    return mapLeadHttpError(response.status, data);
+    const failure = mapLeadHttpError(response.status, data, response.headers.get('retry-after'));
+    report(mapStatusToKind(response.status, failure.code), response.status);
+    return failure;
   } catch (err) {
+    const mapped = mapFetchErrorToFailure(err, { timedOut: timeout.signal.aborted });
+    if (mapped) {
+      report(mapped.kind, mapped.status);
+    }
     return {
       ok: false,
       kind: 'unavailable',
