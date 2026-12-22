@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.4.0](https://github.com/singleton-sd/analytics-kit/compare/0.3.5...0.4.0) (2026-12-22)
+
+### Features
+
+* return status, code and retry details from submitLead ([c78e1c9](https://github.com/singleton-sd/analytics-kit/commit/c78e1c9bc7dc762b4ab7f477d1498cff11a1be55)), closes [#21](https://github.com/singleton-sd/analytics-kit/issues/21)
+
 ## [0.3.5](https://github.com/singleton-sd/analytics-kit/compare/0.3.4...0.3.5) (2026-12-20)
 
 ## [0.3.4](https://github.com/singleton-sd/analytics-kit/compare/0.3.3...0.3.4) (2026-12-19)
