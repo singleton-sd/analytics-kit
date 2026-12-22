@@ -46,6 +46,7 @@ export type {
   LeadInput,
   LeadRequestBody,
   LeadSubmitFailure,
+  LeadSubmitOptions,
   LeadSubmitResult,
   LeadSubmitSuccess,
 } from './leads.js';

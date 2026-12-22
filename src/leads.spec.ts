@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { describe, it, mock } from 'node:test';
+import { afterEach, beforeEach, describe, it, mock } from 'node:test';
 
 import {
   ATTRIBUTION_STORAGE_KEY,
@@ -8,6 +8,12 @@ import {
   UTM_FIELD_MAX,
 } from './constants.js';
 import { capture } from './attribution.js';
+import {
+  configureFaroReporting,
+  flushFaroReportingForTests,
+  resetFaroReportingForTests,
+  setFaroSdkLoaderForTests,
+} from './faro.js';
 import {
   SAMPLE_CAPTURED_AT,
   SAMPLE_DOCUMENT_REFERRER,
@@ -22,6 +28,7 @@ import {
   submitLead,
   type LeadInput,
   type LeadRequestBody,
+  type LeadSubmitFailure,
 } from './leads.js';
 import { memoryStorage } from './memory-storage.js';
 
@@ -340,5 +347,183 @@ describe('lead-intake client', () => {
       mock.timers.reset();
       restoreAbortSignalTimeout(original);
     }
+  });
+});
+
+function reply(status: number, body: unknown, headers: Record<string, string> = {}): typeof fetch {
+  return async () =>
+    new Response(JSON.stringify(body), {
+      status,
+      headers: { 'content-type': 'application/json', ...headers },
+    });
+}
+
+async function submitFailure(...args: Parameters<typeof submitLead>): Promise<LeadSubmitFailure> {
+  const result = await submitLead(...args);
+  assert.ok(!result.ok);
+  return result;
+}
+
+describe('submitLead failure details', () => {
+  for (const [status, code, needsNew] of [
+    [400, 'validation_failed', undefined],
+    [403, 'turnstile_failed', true],
+    [403, 'origin_not_allowed', undefined],
+    [404, 'function_disabled', undefined],
+    [409, 'conflict', true],
+    [429, 'rate_limited', undefined],
+    [500, 'internal', undefined],
+    [503, 'unavailable', undefined],
+  ] as const) {
+    it(`returns the status and code for ${status} ${code}`, async () => {
+      const result = await submitFailure(SAMPLE_LEAD_CALLER, reply(status, { error: code }));
+      assert.equal(result.status, status);
+      assert.equal(result.code, code);
+      assert.equal(result.needsNewSubmissionId, needsNew);
+      assert.equal(result.retryAfterSeconds, undefined);
+    });
+  }
+
+  it('asks for a new submission ID on a 409 without a JSON body', async () => {
+    const result = await submitFailure(
+      SAMPLE_LEAD_CALLER,
+      async () => new Response('conflict', { status: 409 }),
+    );
+    assert.equal(result.needsNewSubmissionId, true);
+    assert.equal('code' in result, false);
+  });
+
+  it('asks for a new submission ID on a 403 whose body cannot be read', async () => {
+    const body = new ReadableStream({
+      start(controller) {
+        controller.error(new TypeError('connection lost'));
+      },
+    });
+    const result = await submitFailure(
+      SAMPLE_LEAD_CALLER,
+      async () =>
+        new Response(body, { status: 403, headers: { 'content-type': 'application/json' } }),
+    );
+    assert.equal(result.status, 403);
+    assert.equal(result.needsNewSubmissionId, true);
+  });
+
+  it('has no status when no response arrived', async () => {
+    const result = await submitFailure(SAMPLE_LEAD_CALLER, async () => {
+      throw new TypeError('Failed to fetch');
+    });
+    assert.equal('status' in result, false);
+  });
+
+  it('reads Retry-After on a 429 and a 503 only', async () => {
+    const now = Date.parse('2026-12-22T10:00:00Z');
+    mock.timers.enable({ apis: ['Date'], now });
+    try {
+      for (const [status, header, expected] of [
+        [429, '30', 30],
+        [503, ' 0 ', 0],
+        [429, 'Tue, 22 Dec 2026 10:01:30 GMT', 90],
+        [429, 'Tue, 22 Dec 2026 09:00:00 GMT', 0],
+        [429, 'soon', undefined],
+        [429, 'soon 5', undefined],
+        [429, '-5', undefined],
+        [429, '1.5', undefined],
+        [500, '30', undefined],
+      ] as const) {
+        const result = await submitFailure(
+          SAMPLE_LEAD_CALLER,
+          reply(status, {}, { 'retry-after': header }),
+        );
+        assert.equal(result.retryAfterSeconds, expected, `${status} ${header}`);
+      }
+    } finally {
+      mock.timers.reset();
+    }
+  });
+
+  it('keeps 0.3.5 usage compiling', () => {
+    const failure: LeadSubmitFailure = { ok: false, kind: 'retry', message: '', fields: [] };
+    assert.equal(mapLeadHttpError(500, null).kind, failure.kind);
+    const send: (
+      input: LeadInput,
+      fetchImpl?: typeof fetch,
+      options?: { now?: Date },
+    ) => ReturnType<typeof submitLead> = submitLead;
+    assert.equal(send, submitLead);
+  });
+});
+
+describe('submitLead failure reporting', () => {
+  let events: Array<{ name: string; attributes: Record<string, string> | undefined }> = [];
+
+  beforeEach(() => {
+    events = [];
+    Object.defineProperty(globalThis, 'window', { configurable: true, value: {} });
+    setFaroSdkLoaderForTests(async () => ({
+      createFaroClient: () => ({
+        api: { pushEvent: (name, attributes) => void events.push({ name, attributes }) },
+      }),
+    }));
+    configureFaroReporting({
+      collectorUrl: 'https://faro.example.invalid/collect/test',
+      appName: 'example-app',
+      productionHostnames: [],
+      defaultPage: 'default-page',
+    });
+  });
+
+  afterEach(() => {
+    resetFaroReportingForTests();
+    Reflect.deleteProperty(globalThis, 'window');
+  });
+
+  const flow = { flow: 'contact_submit', page: 'contact' };
+
+  for (const [name, fetchImpl, kind, status] of [
+    ['a rejected token', reply(403, { error: 'turnstile_failed' }), 'turnstile', '403'],
+    ['a rate limit', reply(429, {}), 'rate_limit', '429'],
+    [
+      'a network error',
+      async () => {
+        throw new TypeError('Failed to fetch');
+      },
+      'network',
+      '0',
+    ],
+    [
+      'a timeout',
+      async () => {
+        throw new DOMException('Timeout', 'TimeoutError');
+      },
+      'network',
+      '0',
+    ],
+  ] as const) {
+    it(`sends one flow event without form data for ${name}`, async () => {
+      await submitFailure(SAMPLE_LEAD_CALLER, fetchImpl, flow);
+      await flushFaroReportingForTests();
+      assert.deepEqual(events, [
+        { name: 'contact_submit_failed', attributes: { kind, page: 'contact', status } },
+      ]);
+    });
+  }
+
+  it('uses the configured page when none is passed', async () => {
+    await submitFailure(SAMPLE_LEAD_CALLER, reply(500, {}), { flow: 'contact_submit' });
+    await flushFaroReportingForTests();
+    assert.equal(events[0]?.attributes?.page, 'default-page');
+  });
+
+  it('sends nothing on success, without a flow, or when nothing was sent', async () => {
+    assert.ok((await submitLead(SAMPLE_LEAD_CALLER, reply(202, { id: 'a' }), flow)).ok);
+    await submitFailure(SAMPLE_LEAD_CALLER, reply(500, {}));
+    // Six bytes each in JSON, so the body is over the limit and is not sent.
+    await submitFailure(
+      { ...SAMPLE_LEAD_CALLER, message: '\u0001'.repeat(4000) },
+      reply(500, {}),
+      flow,
+    );
+    await flushFaroReportingForTests();
+    assert.deepEqual(events, []);
   });
 });
