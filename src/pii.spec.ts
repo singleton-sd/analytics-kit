@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 
-import { PII_QUERY_PARAM_STRIP_LIST } from './constants.js';
+import { PII_QUERY_PARAM_STRIP_LIST, REFERRER_MAX } from './constants.js';
 import { sanitiseLandingPage, sanitiseReferrer, stripPiiQueryParams } from './pii.js';
 
 describe('PII_QUERY_PARAM_STRIP_LIST', () => {
@@ -77,6 +77,15 @@ describe('sanitiseLandingPage', () => {
       );
     });
   }
+
+  it('drops an email used as the parameter name, or encoded twice next to a bare %', () => {
+    for (const query of ['alex@example.com', 'alex%40example.com=1', 'q=100%25%20alex%2540x.com']) {
+      assert.equal(
+        sanitiseLandingPage(`https://www.example.com/?utm_source=n&${query}`),
+        'https://www.example.com/?utm_source=n',
+      );
+    }
+  });
 
   it('keeps UTMs, click ids and names that only contain a listed name', () => {
     const href =
@@ -181,5 +190,22 @@ describe('sanitiseReferrer', () => {
       sanitiseReferrer('https://www.instagram.com/p/AbC123/?igsh=xyz#comments'),
       'https://www.instagram.com/p/AbC123',
     );
+  });
+
+  it('gives the same result when it runs on its own output', () => {
+    for (const referrer of [
+      'https://www.example.com/p//',
+      'https://www.example.com//',
+      `https://www.example.com/${'p'.repeat(REFERRER_MAX - 25)}/rest`,
+    ]) {
+      const once = sanitiseReferrer(referrer);
+      assert.ok(once);
+      assert.equal(once.endsWith('/'), false);
+      assert.equal(sanitiseReferrer(once), once);
+    }
+  });
+
+  it('drops a referrer that is not http or https', () => {
+    assert.equal(sanitiseReferrer('android-app://com.example.app/'), undefined);
   });
 });

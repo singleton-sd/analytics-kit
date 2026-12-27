@@ -10,18 +10,18 @@ function normaliseKey(key: string): string {
 
 const STRIP_KEYS = new Set(PII_QUERY_PARAM_STRIP_LIST.map(normaliseKey));
 
-function decodedValueContainsAt(value: string): boolean {
+function decodedContainsAt(value: string): boolean {
   try {
     return decodeURIComponent(value).includes('@');
   } catch {
-    return value.includes('@');
+    return /@|%40/.test(value);
   }
 }
 
 function dropPiiSearchParams(url: URL): void {
   const drop = new Set<string>();
   for (const [key, value] of url.searchParams) {
-    if (STRIP_KEYS.has(normaliseKey(key)) || decodedValueContainsAt(value)) {
+    if (STRIP_KEYS.has(normaliseKey(key)) || decodedContainsAt(key) || decodedContainsAt(value)) {
       drop.add(key);
     }
   }
@@ -91,14 +91,12 @@ export function sanitiseReferrer(referrer: string): string | undefined {
   }
   try {
     const url = new URL(trimmed);
-    url.search = '';
-    url.hash = '';
-    const pathname =
-      url.pathname.length > 1 && url.pathname.endsWith('/')
-        ? url.pathname.slice(0, -1)
-        : url.pathname;
-    const originAndPath = pathname === '/' ? url.origin : `${url.origin}${pathname}`;
-    return clip(originAndPath, REFERRER_MAX);
+    if (!isHttpOrHttps(url)) {
+      return undefined;
+    }
+    // Stored values pass through here again, so the result must not change the second time:
+    // the cut can leave a new trailing slash.
+    return clip(`${url.origin}${url.pathname}`, REFERRER_MAX)?.replace(/\/+$/, '');
   } catch {
     return undefined;
   }
