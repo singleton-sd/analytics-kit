@@ -10,7 +10,7 @@ alwaysApply: true
 - First touch wins inside the 90-day window. A later URL with different UTMs must not overwrite. A `capturedAt` older than 90 days may be overwritten.
 - Storage key is `ssd:attribution`. Shape includes `v: 1` and `capturedAt` as an ISO 8601 UTC string. Those two stay client-side and must not be posted to `/v1/leads`.
 - Trim, then truncate: `utm*` at 150, `landingPage` and `referrer` at 500. Over-long values are truncated, not rejected. Empty strings are omitted.
-- `referrer` is origin + path only (query and fragment dropped). `landingPage` drops the fragment, the PII strip-list keys (case-insensitive), and any param whose decoded value contains `@`.
+- `referrer` is origin + path only (query and fragment dropped). `landingPage` drops the fragment, the PII strip-list keys (ignoring case, separators and a trailing `[]` or `[0]`), and any param whose decoded value contains `@`.
 - SSR / missing `window` / missing or throwing `localStorage`: `capture()` and `get()` must not throw; `get()` returns `null`. Default storage must require `window`; never use a server-global `localStorage`.
 
 ## PII strip list (`src/pii.ts`)

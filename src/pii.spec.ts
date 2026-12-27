@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { describe, it } from 'node:test';
+import { afterEach, beforeEach, describe, it } from 'node:test';
 
 import { PII_QUERY_PARAM_STRIP_LIST } from './constants.js';
 import { sanitiseLandingPage, sanitiseReferrer, stripPiiQueryParams } from './pii.js';
@@ -33,6 +33,10 @@ describe('PII_QUERY_PARAM_STRIP_LIST', () => {
       'last_name',
       'fname',
       'lname',
+      'user_email',
+      'phone_number',
+      'full_name',
+      'username',
     ]);
   });
 });
@@ -50,6 +54,34 @@ describe('sanitiseLandingPage', () => {
   it('matches strip-list keys case-insensitively', () => {
     const href = 'https://www.singletonsd.com/?Api_Key=secret&utm_medium=social';
     assert.equal(sanitiseLandingPage(href), 'https://www.singletonsd.com/?utm_medium=social');
+  });
+
+  for (const key of [
+    'user_email',
+    'e-mail',
+    'phone_number',
+    'firstName',
+    'full_name',
+    'username',
+    'email[]',
+    'email[0]',
+    'email%5B%5D',
+    'userEmail',
+    'last-name',
+    'accessToken',
+  ]) {
+    it(`drops the variant ${key}`, () => {
+      assert.equal(
+        sanitiseLandingPage(`https://www.example.com/?utm_source=n&${key}=alex&keep=ok`),
+        'https://www.example.com/?utm_source=n&keep=ok',
+      );
+    });
+  }
+
+  it('keeps UTMs, click ids and names that only contain a listed name', () => {
+    const href =
+      'https://www.example.com/?utm_source=a&utm_medium=b&utm_campaign=c&utm_content=d&utm_term=e&gclid=f&fbclid=g&keyword=h&postcode=i&filter[]=j';
+    assert.equal(sanitiseLandingPage(href), href);
   });
 
   it('clears username and password from the stored URL', () => {
@@ -100,6 +132,45 @@ describe('stripPiiQueryParams', () => {
     assert.equal(
       stripPiiQueryParams('https://u:pw@www.example.com/signup?utm_source=newsletter'),
       'https://www.example.com/signup?utm_source=newsletter',
+    );
+  });
+});
+
+describe('stripPiiQueryParams without URL.canParse', () => {
+  const original = Object.getOwnPropertyDescriptor(URL, 'canParse');
+
+  beforeEach(() => {
+    Object.defineProperty(URL, 'canParse', {
+      configurable: true,
+      writable: true,
+      value: undefined,
+    });
+  });
+
+  afterEach(() => {
+    if (original) {
+      Object.defineProperty(URL, 'canParse', original);
+    }
+  });
+
+  it('clears userinfo and keeps safe params', () => {
+    assert.equal(
+      stripPiiQueryParams('https://u:pw@x.example/p?utm_source=n&email=a@b.com#email=a@b.com'),
+      'https://x.example/p?utm_source=n',
+    );
+    assert.equal(stripPiiQueryParams('/p?utm_source=n&token=t#x'), '/p?utm_source=n');
+  });
+
+  it('clears userinfo, the query and the fragment of a URL that cannot be parsed', () => {
+    assert.equal(stripPiiQueryParams('https://u:pw@[bad/p?email=a@b.com#x'), 'https://[bad/p');
+    assert.equal(stripPiiQueryParams('//u:pw@[bad/p#x'), '//[bad/p');
+    assert.equal(stripPiiQueryParams('https://u:p@w@[bad/p'), 'https://[bad/p');
+  });
+
+  it('does not take an @ in the path of such a URL for userinfo', () => {
+    assert.equal(
+      stripPiiQueryParams('http://x.example:99999/@handle/p?a=1'),
+      'http://x.example:99999/@handle/p',
     );
   });
 });

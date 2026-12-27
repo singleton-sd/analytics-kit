@@ -1,7 +1,14 @@
 import { PII_QUERY_PARAM_STRIP_LIST, REFERRER_MAX } from './constants.js';
 import { clip } from './strings.js';
 
-const STRIP_KEYS = new Set(PII_QUERY_PARAM_STRIP_LIST.map((key) => key.toLowerCase()));
+function normaliseKey(key: string): string {
+  return key
+    .toLowerCase()
+    .replace(/\[\d*\]$/, '')
+    .replace(/[^a-z0-9]/g, '');
+}
+
+const STRIP_KEYS = new Set(PII_QUERY_PARAM_STRIP_LIST.map(normaliseKey));
 
 function decodedValueContainsAt(value: string): boolean {
   try {
@@ -14,7 +21,7 @@ function decodedValueContainsAt(value: string): boolean {
 function dropPiiSearchParams(url: URL): void {
   const drop = new Set<string>();
   for (const [key, value] of url.searchParams) {
-    if (STRIP_KEYS.has(key.toLowerCase()) || decodedValueContainsAt(value)) {
+    if (STRIP_KEYS.has(normaliseKey(key)) || decodedValueContainsAt(value)) {
       drop.add(key);
     }
   }
@@ -27,13 +34,22 @@ function isHttpOrHttps(url: URL): boolean {
   return url.protocol === 'http:' || url.protocol === 'https:';
 }
 
+/** `URL.canParse` is missing in older browsers. */
+function parseAbsolute(href: string): URL | undefined {
+  try {
+    return new URL(href);
+  } catch {
+    return undefined;
+  }
+}
+
 export function stripPiiQueryParams(href: string): string {
   if (!href) {
     return href;
   }
   try {
-    const absolute = URL.canParse(href);
-    const url = absolute ? new URL(href) : new URL(href, 'https://ssd.invalid');
+    const absolute = parseAbsolute(href);
+    const url = absolute ?? new URL(href, 'https://ssd.invalid');
     url.password = '';
     url.username = '';
     url.hash = '';
@@ -43,10 +59,8 @@ export function stripPiiQueryParams(href: string): string {
     }
     return `${url.pathname}${url.search}`;
   } catch {
-    const queryAt = href.indexOf('?');
-    const hashAt = href.indexOf('#');
-    const cut = [queryAt, hashAt].filter((index) => index !== -1);
-    return cut.length === 0 ? href : href.slice(0, Math.min(...cut));
+    // Not a URL at all: keep only what comes before the query, without userinfo.
+    return href.replace(/[?#].*$/s, '').replace(/^([a-z][a-z\d+.-]*:)?\/\/[^/\\]*@/i, '$1//');
   }
 }
 
