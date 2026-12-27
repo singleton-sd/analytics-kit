@@ -7,7 +7,8 @@ export type FetchFailureMapping = { kind: 'network'; status: 0 };
 const UUID_SEGMENT = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const HEX_ID = /^[0-9a-f]{16,}$/i;
 const ALL_DIGITS = /^\d+$/;
-const BASE64URL_ISH = /^[A-Za-z0-9_-]{20,}$/;
+/** Base64url, also with the dots of a JWT and `=` padding. */
+const BASE64URL_ISH = /^[A-Za-z0-9_.=-]{20,}$/;
 const PLACEHOLDER = /^(:[A-Za-z_][A-Za-z0-9_]*|\{[A-Za-z_][A-Za-z0-9_]*\})$/;
 const ENCODED_AT = /%(?:25)*40/i;
 const PATH_PARAMS = /(?:;|%(?:25)*3b).*$/i;
@@ -80,13 +81,13 @@ function looksLikeId(segment: string): boolean {
   if (decoded.includes('@')) {
     return true;
   }
-  if (ALL_DIGITS.test(segment) || UUID_SEGMENT.test(segment) || HEX_ID.test(segment)) {
+  if (ALL_DIGITS.test(decoded) || UUID_SEGMENT.test(decoded) || HEX_ID.test(decoded)) {
     return true;
   }
-  if (BASE64URL_ISH.test(segment)) {
-    const hasDigit = /\d/.test(segment);
-    const hasUnderscore = segment.includes('_');
-    const hasMixedCase = /[A-Z]/.test(segment) && /[a-z]/.test(segment);
+  if (BASE64URL_ISH.test(decoded)) {
+    const hasDigit = /\d/.test(decoded);
+    const hasUnderscore = decoded.includes('_');
+    const hasMixedCase = /[A-Z]/.test(decoded) && /[a-z]/.test(decoded);
     return hasDigit || hasUnderscore || hasMixedCase;
   }
   return false;

@@ -282,7 +282,9 @@ it reports `<flow>_failed` instead. 2xx (including 202), 3xx (including 304) and
 opaque responses report nothing. For HTTP 403 it clones the body to read `error`
 and does not consume the caller's response. It returns the 403 without waiting
 for that body, and reports it as `server` if the body takes longer than 3 seconds. The event can
-be lost if the page is left, or the request aborted, before the body arrives.
+be lost if the page is left, and is not sent if the caller aborts, before the body
+arrives. Rely on `page` for these events: the page URL that the SDK adds is the one
+at the time of sending.
 
 ### Endpoint sanitiser
 

@@ -122,6 +122,16 @@ describe('sanitiseEndpointTemplate', () => {
     assert.equal(sanitiseEndpointTemplate('/v1/users/jane%3Bjane%40example.com'), '/v1/users/:id');
   });
 
+  it('replaces tokens with dots or padding, and encoded ids', () => {
+    for (const token of [
+      'eyJhbGciOiJub25lIn0.eyJzdWIiOiJ4In0.abc123',
+      'dGVzdHRlc3R0ZXN0dGVzdDEyMw==',
+      '%31%32%33456',
+    ]) {
+      assert.equal(sanitiseEndpointTemplate(`/v1/verify/${token}`), '/v1/verify/:id');
+    }
+  });
+
   it('keeps hyphenated and long route names', () => {
     const route = '/v1/password-reset-confirmation/organisationpreferences';
     assert.equal(sanitiseEndpointTemplate(route), route);

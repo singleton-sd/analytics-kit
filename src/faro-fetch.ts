@@ -48,7 +48,10 @@ function isOpaque(response: Response): boolean {
 /** After this long, a 403 is reported without its `error` code. */
 export const FORBIDDEN_BODY_TIMEOUT_MS = 3000;
 
-async function errorCodeFromForbidden(response: Response): Promise<string | undefined> {
+async function errorCodeFromForbidden(
+  response: Response,
+  signal: AbortSignal | undefined,
+): Promise<string | undefined> {
   try {
     const cloned = response.clone();
     const data: unknown = await cloned.json();
@@ -58,8 +61,9 @@ async function errorCodeFromForbidden(response: Response): Promise<string | unde
     }
   } catch (error) {
     // The caller cancelled after it got the response. The code is unknown, and guessing
-    // `server` would raise a false alert, so this attempt is not reported.
-    if (errorName(error) === 'AbortError') {
+    // `server` would raise a false alert, so this attempt is not reported. An abort with a
+    // custom reason rejects with that reason, so the signal is checked too.
+    if (!isTimedOut(error, signal) && (signal?.aborted || errorName(error) === 'AbortError')) {
       throw error;
     }
     return undefined;
@@ -67,13 +71,16 @@ async function errorCodeFromForbidden(response: Response): Promise<string | unde
   return undefined;
 }
 
-async function errorCodeInTime(response: Response): Promise<string | undefined> {
+async function errorCodeInTime(
+  response: Response,
+  signal: AbortSignal | undefined,
+): Promise<string | undefined> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const expired = new Promise<undefined>((resolve) => {
     timer = setTimeout(resolve, FORBIDDEN_BODY_TIMEOUT_MS, undefined);
   });
   try {
-    return await Promise.race([errorCodeFromForbidden(response), expired]);
+    return await Promise.race([errorCodeFromForbidden(response, signal), expired]);
   } finally {
     clearTimeout(timer);
   }
@@ -86,12 +93,13 @@ function isRedirectOrNotModified(response: Response): boolean {
 /** Runs up to `response.clone()` before it yields, so the caller can read the body at once. */
 async function reportFailedResponse(
   response: Response,
+  signal: AbortSignal | undefined,
   options: FetchWithFailureReportingOptions,
 ): Promise<void> {
   if (isOpaque(response) || response.ok || isRedirectOrNotModified(response)) {
     return;
   }
-  const code = response.status === 403 ? await errorCodeInTime(response) : undefined;
+  const code = response.status === 403 ? await errorCodeInTime(response, signal) : undefined;
   const kind = mapStatusToKind(response.status, code);
   reportApiCallFailed(
     kind,
@@ -132,6 +140,6 @@ export async function fetchWithFailureReporting(
   }
   // Not awaited: a slow 403 body must not delay the caller, and reporting must never
   // change the return value.
-  void reportFailedResponse(response, options).catch(() => undefined);
+  void reportFailedResponse(response, abortSignalOf(input, init), options).catch(() => undefined);
   return response;
 }

@@ -457,7 +457,21 @@ describe('fetchWithFailureReporting', () => {
     ]);
   });
 
-  it('does not report a 403 as server when the caller aborts while its body is read', async () => {
+  for (const reason of [undefined, 'unmounted', new Error('unmounted')]) {
+    it(`does not report a 403 as server when the caller aborts with ${reason}`, async () => {
+      assert.deepEqual(await pushesAfterAbort(reason), []);
+    });
+  }
+
+  it('reports a 403 when a timeout stops its body', async () => {
+    const pushes = await pushesAfterAbort(new DOMException('Timeout', 'TimeoutError'));
+    assert.deepEqual(
+      pushes.map((push) => [push.attributes.kind, push.attributes.status]),
+      [['server', '403']],
+    );
+  });
+
+  async function pushesAfterAbort(reason: unknown): Promise<FakePush[]> {
     const pushes: FakePush[] = [];
     await configureAndLoad(pushes);
     const controller = new AbortController();
@@ -471,11 +485,11 @@ describe('fetchWithFailureReporting', () => {
       { signal: controller.signal },
       { endpoint: '/v1/x', fetchImpl: async () => new Response(body, { status: 403 }) },
     );
-    controller.abort();
-    await assert.rejects(response.text());
+    controller.abort(reason);
+    await response.text().catch(() => undefined);
     await flushFaroReportingForTests();
-    assert.deepEqual(pushes, []);
-  });
+    return pushes;
+  }
 
   it('reports nothing for a 304 or another 3xx', async () => {
     const pushes: FakePush[] = [];
