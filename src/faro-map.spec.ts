@@ -132,9 +132,14 @@ describe('sanitiseEndpointTemplate', () => {
     }
   });
 
-  it('keeps hyphenated and long route names', () => {
-    const route = '/v1/password-reset-confirmation/organisationpreferences';
-    assert.equal(sanitiseEndpointTemplate(route), route);
+  it('keeps hyphenated, long and dotted route names', () => {
+    for (const route of [
+      '/v1/password-reset-confirmation/organisationpreferences',
+      '/example.v1.UserService/GetUser',
+      '/v1/openid-configuration.v2.json',
+    ]) {
+      assert.equal(sanitiseEndpointTemplate(route), route);
+    }
   });
 
   it('keeps :param and {param} placeholders', () => {

@@ -7,8 +7,9 @@ export type FetchFailureMapping = { kind: 'network'; status: 0 };
 const UUID_SEGMENT = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const HEX_ID = /^[0-9a-f]{16,}$/i;
 const ALL_DIGITS = /^\d+$/;
-/** Base64url, also with the dots of a JWT and `=` padding. */
-const BASE64URL_ISH = /^[A-Za-z0-9_.=-]{20,}$/;
+const BASE64URL_ISH = /^[A-Za-z0-9_-]{20,}={0,2}$/;
+/** Dots are allowed only here: `example.v1.UserService` is a route name. */
+const JWT = /^eyJ[\w-]*\.[\w-]+\.[\w-]*$/;
 const PLACEHOLDER = /^(:[A-Za-z_][A-Za-z0-9_]*|\{[A-Za-z_][A-Za-z0-9_]*\})$/;
 const ENCODED_AT = /%(?:25)*40/i;
 const PATH_PARAMS = /(?:;|%(?:25)*3b).*$/i;
@@ -81,7 +82,12 @@ function looksLikeId(segment: string): boolean {
   if (decoded.includes('@')) {
     return true;
   }
-  if (ALL_DIGITS.test(decoded) || UUID_SEGMENT.test(decoded) || HEX_ID.test(decoded)) {
+  if (
+    ALL_DIGITS.test(decoded) ||
+    UUID_SEGMENT.test(decoded) ||
+    HEX_ID.test(decoded) ||
+    JWT.test(decoded)
+  ) {
     return true;
   }
   if (BASE64URL_ISH.test(decoded)) {

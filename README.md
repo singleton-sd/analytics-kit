@@ -291,7 +291,8 @@ at the time of sending.
 Always pass a route template such as `/v1/users/:id`, never the real path. The
 sanitiser is a safety net: it cannot tell a name or a token made only of letters
 (`john-smith`, a long lowercase token) from a route name, and keeps it. It also
-keeps phone numbers with a `+` and short mixed ids.
+keeps phone numbers with a `+`, short mixed ids, tokens with dots other than a JWT,
+ids that were encoded twice, and what follows an encoded `/`, `?` or `#`.
 
 ```ts
 sanitiseEndpointTemplate(
@@ -302,8 +303,9 @@ sanitiseEndpointTemplate(
 
 Origin, userinfo, query, and fragment are dropped. `:param` and `{param}`
 placeholders are kept. Segments that look like ids (digits, UUID, long hex,
-base64url-ish, or containing `@`, encoded any number of times) become `:id`. Path
-parameters (`;jsessionid=…`) are dropped. Output is clipped to 100 characters. Unparseable input becomes `'/'`.
+base64url-ish, or a JWT) become `:id`, and so do segments containing `@`, even
+when it was encoded several times. Path parameters (`;jsessionid=…`) are dropped.
+Output is clipped to 100 characters. Unparseable input becomes `'/'`.
 
 ### Environment
 

@@ -52,13 +52,9 @@ async function errorCodeFromForbidden(
   response: Response,
   signal: AbortSignal | undefined,
 ): Promise<string | undefined> {
+  let text: string;
   try {
-    const cloned = response.clone();
-    const data: unknown = await cloned.json();
-    if (data && typeof data === 'object' && 'error' in data) {
-      const code = (data as { error?: unknown }).error;
-      return typeof code === 'string' ? code : undefined;
-    }
+    text = await response.clone().text();
   } catch (error) {
     // The caller cancelled after it got the response. The code is unknown, and guessing
     // `server` would raise a false alert, so this attempt is not reported. An abort with a
@@ -66,6 +62,14 @@ async function errorCodeFromForbidden(
     if (!isTimedOut(error, signal) && (signal?.aborted || errorName(error) === 'AbortError')) {
       throw error;
     }
+    return undefined;
+  }
+  try {
+    const data: unknown = JSON.parse(text);
+    if (data && typeof data === 'object' && 'error' in data) {
+      return typeof data.error === 'string' ? data.error : undefined;
+    }
+  } catch {
     return undefined;
   }
   return undefined;

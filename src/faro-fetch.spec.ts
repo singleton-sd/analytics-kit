@@ -463,6 +463,24 @@ describe('fetchWithFailureReporting', () => {
     });
   }
 
+  it('reports a 403 that is not JSON when the caller aborts after reading it', async () => {
+    const pushes: FakePush[] = [];
+    await configureAndLoad(pushes);
+    const controller = new AbortController();
+    const response = await fetchWithFailureReporting(
+      'https://api.example.invalid/v1/x',
+      { signal: controller.signal },
+      { endpoint: '/v1/x', fetchImpl: async () => new Response('<h1>No</h1>', { status: 403 }) },
+    );
+    await response.text();
+    controller.abort();
+    await flushFaroReportingForTests();
+    assert.deepEqual(
+      pushes.map((push) => [push.attributes.kind, push.attributes.status]),
+      [['server', '403']],
+    );
+  });
+
   it('reports a 403 when a timeout stops its body', async () => {
     const pushes = await pushesAfterAbort(new DOMException('Timeout', 'TimeoutError'));
     assert.deepEqual(
