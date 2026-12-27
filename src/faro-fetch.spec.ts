@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
-import { afterEach, describe, it } from 'node:test';
+import { afterEach, describe, it, mock } from 'node:test';
 
 import { JSDOM } from 'jsdom';
 
-import { fetchWithFailureReporting } from './faro-fetch.js';
+import { FORBIDDEN_BODY_TIMEOUT_MS, fetchWithFailureReporting } from './faro-fetch.js';
 import {
   configureFaroReporting,
   flushFaroReportingForTests,
@@ -398,6 +398,97 @@ describe('fetchWithFailureReporting', () => {
     await flushFaroReportingForTests();
     assert.equal(pushes[0]?.attributes.kind, 'turnstile');
     assert.equal(pushes[0]?.attributes.status, '403');
+  });
+
+  it('returns a 403 before its body arrives and reports the code once it does', async () => {
+    const pushes: FakePush[] = [];
+    await configureAndLoad(pushes);
+    let body: ReadableStreamDefaultController<Uint8Array> | undefined;
+    const response = new Response(
+      new ReadableStream<Uint8Array>({
+        start(controller) {
+          body = controller;
+        },
+      }),
+      { status: 403 },
+    );
+    const pending = fetchWithFailureReporting('https://api.example.invalid/v1/x', undefined, {
+      endpoint: '/v1/x',
+      page: PAGE,
+      fetchImpl: async () => response,
+    });
+    const first = await Promise.race([
+      pending,
+      new Promise((resolve) => {
+        setTimeout(resolve, 200, 'still waiting');
+      }),
+    ]);
+    body?.enqueue(new TextEncoder().encode('{"error":"turnstile_failed"}'));
+    body?.close();
+    assert.equal(first, response);
+    assert.deepEqual(await response.json(), { error: 'turnstile_failed' });
+    await flushFaroReportingForTests();
+    assert.deepEqual(
+      pushes.map((push) => push.attributes.kind),
+      ['turnstile'],
+    );
+  });
+
+  it('still reports a 403 whose body never arrives', async () => {
+    const pushes: FakePush[] = [];
+    await configureAndLoad(pushes);
+    mock.timers.enable({ apis: ['setTimeout'] });
+    try {
+      await fetchWithFailureReporting('https://api.example.invalid/v1/x', undefined, {
+        endpoint: '/v1/x',
+        page: PAGE,
+        fetchImpl: async () => new Response(new ReadableStream(), { status: 403 }),
+      });
+      mock.timers.tick(FORBIDDEN_BODY_TIMEOUT_MS);
+    } finally {
+      mock.timers.reset();
+    }
+    await flushFaroReportingForTests();
+    assert.deepEqual(pushes, [
+      {
+        name: 'api_call_failed',
+        attributes: { kind: 'server', page: PAGE, status: '403', endpoint: '/v1/x' },
+      },
+    ]);
+  });
+
+  it('does not report a 403 as server when the caller aborts while its body is read', async () => {
+    const pushes: FakePush[] = [];
+    await configureAndLoad(pushes);
+    const controller = new AbortController();
+    const body = new ReadableStream({
+      start(stream) {
+        controller.signal.addEventListener('abort', () => stream.error(controller.signal.reason));
+      },
+    });
+    const response = await fetchWithFailureReporting(
+      'https://api.example.invalid/v1/x',
+      { signal: controller.signal },
+      { endpoint: '/v1/x', fetchImpl: async () => new Response(body, { status: 403 }) },
+    );
+    controller.abort();
+    await assert.rejects(response.text());
+    await flushFaroReportingForTests();
+    assert.deepEqual(pushes, []);
+  });
+
+  it('reports nothing for a 304 or another 3xx', async () => {
+    const pushes: FakePush[] = [];
+    await configureAndLoad(pushes);
+    for (const status of [300, 302, 304]) {
+      await fetchWithFailureReporting('https://api.example.invalid/v1/x', undefined, {
+        endpoint: '/v1/x',
+        flow: 'waitlist_submit',
+        fetchImpl: async () => new Response(null, { status }),
+      });
+    }
+    await flushFaroReportingForTests();
+    assert.deepEqual(pushes, []);
   });
 
   it('maps 403 origin_not_allowed to server', async () => {

@@ -40,8 +40,9 @@ alwaysApply: true
   `<flow>_failed` with `{kind, page, status}` only. All attribute values are
   strings. Build the attribute object from scratch; never spread caller objects.
   One event per failed attempt: if `reportApiCallFailed` or
-  `fetchWithFailureReporting` is given a flow, emit only `<flow>_failed` and
-  suppress `api_call_failed`.
+  `fetchWithFailureReporting` is given a valid flow, emit only `<flow>_failed` and
+  suppress `api_call_failed`. An invalid flow falls back to `api_call_failed`; never
+  drop the failure. The fetch wrapper ignores 3xx and does not wait for a 403 body.
 - `kind` is exactly `network | rate_limit | validation | server | turnstile`.
   Mapper: `0` → network; `429` → rate_limit; `400 | 413 | 422` → validation
   (user-input only); `403` + `turnstile_failed` → turnstile; everything else
@@ -62,7 +63,7 @@ alwaysApply: true
   config. Blank config never imports. `preventGlobalExposure: true` and
   `isolate: true` (no `window.faro`). Session tracking is non-persistent with
   `samplingRate: 1`. `dedupe: false` plus `skipDedupe: true`.
-- `beforeSend` sets `meta.page.url` to origin + pathname (or `''` if unparseable).
+- `beforeSend` sets `meta.page.url` to origin + pathname (or `''` if unparseable or not http(s)).
   Never send PII, form values, tokens, submission ids, query strings, or ids.
 - Never throw. Telemetry must not change fetch return values or rejections.
   SSR (no `window`) emits nothing and does not queue. Bundle: eager entry has

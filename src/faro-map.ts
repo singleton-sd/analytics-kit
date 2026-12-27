@@ -9,6 +9,8 @@ const HEX_ID = /^[0-9a-f]{16,}$/i;
 const ALL_DIGITS = /^\d+$/;
 const BASE64URL_ISH = /^[A-Za-z0-9_-]{20,}$/;
 const PLACEHOLDER = /^(:[A-Za-z_][A-Za-z0-9_]*|\{[A-Za-z_][A-Za-z0-9_]*\})$/;
+const ENCODED_AT = /%(?:25)*40/i;
+const PATH_PARAMS = /(?:;|%(?:25)*3b).*$/i;
 const ENDPOINT_MAX = 100;
 
 function errorName(error: unknown): string {
@@ -64,10 +66,11 @@ export function mapFetchErrorToFailure(
   return { kind: 'network', status: 0 };
 }
 
+function containsAt(segment: string): boolean {
+  return segment.includes('@') || ENCODED_AT.test(segment);
+}
+
 function looksLikeId(segment: string): boolean {
-  if (segment.includes('@') || segment.includes('%40') || segment.toLowerCase().includes('%40')) {
-    return true;
-  }
   let decoded = segment;
   try {
     decoded = decodeURIComponent(segment);
@@ -115,7 +118,11 @@ export function sanitiseEndpointTemplate(endpoint: string): string {
     }
     const sanitised = path
       .split('/')
-      .map((segment, index) => {
+      .map((rawSegment, index) => {
+        if (containsAt(rawSegment)) {
+          return ':id';
+        }
+        const segment = rawSegment.replace(PATH_PARAMS, '');
         if (index === 0 && segment === '') {
           return '';
         }

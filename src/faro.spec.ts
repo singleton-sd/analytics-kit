@@ -462,6 +462,44 @@ describe('init config', () => {
   });
 });
 
+describe('invalid flow names', () => {
+  it('ignores spaces around a valid flow in both reporters', async () => {
+    const pushes: FakePush[] = [];
+    setFaroSdkLoaderForTests(async () => fakeSdk(pushes));
+    installDom();
+    configureExample();
+    reportApiCallFailed('server', 500, '/v1/x', PAGE, ' waitlist_submit ');
+    reportFlowFailed(' waitlist_submit ', { kind: 'server', page: PAGE, status: 500 });
+    await flushFaroReportingForTests();
+    assert.deepEqual(
+      pushes.map((push) => push.name),
+      ['waitlist_submit_failed', 'waitlist_submit_failed'],
+    );
+  });
+
+  for (const flow of ['Waitlist Submit', 'waitlist_submit_failed', '1st_step']) {
+    it(`reports api_call_failed instead of losing the failure for "${flow}"`, async () => {
+      const pushes: FakePush[] = [];
+      setFaroSdkLoaderForTests(async () => fakeSdk(pushes));
+      installDom();
+      configureExample();
+      reportApiCallFailed('server', 500, '/v1/things/:id', PAGE, flow);
+      reportFlowFailed(flow, { kind: 'network', page: PAGE, status: 0 });
+      await flushFaroReportingForTests();
+      assert.deepEqual(pushes, [
+        {
+          name: 'api_call_failed',
+          attributes: { kind: 'server', page: PAGE, status: '500', endpoint: '/v1/things/:id' },
+        },
+        {
+          name: 'api_call_failed',
+          attributes: { kind: 'network', page: PAGE, status: '0', endpoint: '/' },
+        },
+      ]);
+    });
+  }
+});
+
 describe('never throws', () => {
   it('swallows initializeFaro throwing', async () => {
     installDom();

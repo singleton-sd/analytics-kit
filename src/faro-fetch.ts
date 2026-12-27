@@ -4,7 +4,7 @@ import { mapFetchErrorToFailure, mapStatusToKind, sanitiseEndpointTemplate } fro
 export type FetchWithFailureReportingOptions = {
   endpoint: string;
   page?: string;
-  /** When set, emit `<flow>_failed` and suppress `api_call_failed` for this attempt. */
+  /** A valid flow emits `<flow>_failed` instead of `api_call_failed` for this attempt. */
   flow?: string;
   fetchImpl?: typeof fetch;
 };
@@ -45,6 +45,9 @@ function isOpaque(response: Response): boolean {
   return response.type === 'opaque' || response.type === 'opaqueredirect';
 }
 
+/** After this long, a 403 is reported without its `error` code. */
+export const FORBIDDEN_BODY_TIMEOUT_MS = 3000;
+
 async function errorCodeFromForbidden(response: Response): Promise<string | undefined> {
   try {
     const cloned = response.clone();
@@ -53,20 +56,42 @@ async function errorCodeFromForbidden(response: Response): Promise<string | unde
       const code = (data as { error?: unknown }).error;
       return typeof code === 'string' ? code : undefined;
     }
-  } catch {
+  } catch (error) {
+    // The caller cancelled after it got the response. The code is unknown, and guessing
+    // `server` would raise a false alert, so this attempt is not reported.
+    if (errorName(error) === 'AbortError') {
+      throw error;
+    }
     return undefined;
   }
   return undefined;
 }
 
+async function errorCodeInTime(response: Response): Promise<string | undefined> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const expired = new Promise<undefined>((resolve) => {
+    timer = setTimeout(resolve, FORBIDDEN_BODY_TIMEOUT_MS, undefined);
+  });
+  try {
+    return await Promise.race([errorCodeFromForbidden(response), expired]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function isRedirectOrNotModified(response: Response): boolean {
+  return response.status >= 300 && response.status < 400;
+}
+
+/** Runs up to `response.clone()` before it yields, so the caller can read the body at once. */
 async function reportFailedResponse(
   response: Response,
   options: FetchWithFailureReportingOptions,
 ): Promise<void> {
-  if (isOpaque(response) || response.ok) {
+  if (isOpaque(response) || response.ok || isRedirectOrNotModified(response)) {
     return;
   }
-  const code = response.status === 403 ? await errorCodeFromForbidden(response) : undefined;
+  const code = response.status === 403 ? await errorCodeInTime(response) : undefined;
   const kind = mapStatusToKind(response.status, code);
   reportApiCallFailed(
     kind,
@@ -105,10 +130,8 @@ export async function fetchWithFailureReporting(
     }
     throw error;
   }
-  try {
-    await reportFailedResponse(response, options);
-  } catch {
-    // reporting must never change the return value
-  }
+  // Not awaited: a slow 403 body must not delay the caller, and reporting must never
+  // change the return value.
+  void reportFailedResponse(response, options).catch(() => undefined);
   return response;
 }
