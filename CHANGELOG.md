@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.2](https://github.com/singleton-sd/analytics-kit/compare/0.4.1...0.4.2) (2026-12-28)
+
+### Bug Fixes
+
+* keep stored referrers stable and drop emails used as parameter names ([e53b023](https://github.com/singleton-sd/analytics-kit/commit/e53b023f07747a5b98970e9d69d13db1aa52ea3b))
+* strip more PII query parameter names and clean stored attribution ([4e7af88](https://github.com/singleton-sd/analytics-kit/commit/4e7af88ef1253a874cc1b00d58ccac0288fb88c7))
+
 ## [0.4.1](https://github.com/singleton-sd/analytics-kit/compare/0.4.0...0.4.1) (2026-12-28)
 
 ### Bug Fixes
