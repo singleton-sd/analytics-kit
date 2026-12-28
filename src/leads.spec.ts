@@ -348,6 +348,74 @@ describe('lead-intake client', () => {
       restoreAbortSignalTimeout(original);
     }
   });
+
+  it('resolves with a failure, without posting, when creating the timeout throws', async () => {
+    const original = hideAbortSignalTimeout();
+    AbortSignal.timeout = () => {
+      throw new TypeError('timeout is not supported');
+    };
+    try {
+      let calls = 0;
+      const result = await submitLead(SAMPLE_LEAD_CALLER, async () => {
+        calls += 1;
+        return jsonResponse(202);
+      });
+      assert.equal(calls, 0);
+      assert.equal(result.ok, false);
+      if (!result.ok) {
+        assert.equal(result.kind, 'unavailable');
+        assert.equal(
+          result.message,
+          'Lead intake is temporarily unavailable. Please try again later.',
+        );
+        assert.deepEqual(result.fields, []);
+      }
+    } finally {
+      restoreAbortSignalTimeout(original);
+    }
+  });
+});
+
+describe('oversized lead body', () => {
+  // A control character is six bytes in JSON, so 4000 of them pass the message cap and exceed 16 KB.
+  const longMessage = '\u0001'.repeat(4000);
+  const longValue = 'x'.repeat(17_000);
+
+  for (const [field, input, message] of [
+    ['message', { message: longMessage }, 'Please shorten the message and try again.'],
+    ['sourceSite', { sourceSite: `https://${longValue}` }, 'Please check: Source site.'],
+    ['submissionId', { submissionId: longValue }, 'Please check: Submission.'],
+    ['product', { product: longValue }, 'Please check: Product.'],
+    ['product', { product: longValue, message: 'm'.repeat(4000) }, 'Please check: Product.'],
+  ] as const) {
+    it(`blames ${field} when it is the largest of ${Object.keys(input).join(' and ')}`, async () => {
+      let calls = 0;
+      const result = await submitLead({ ...SAMPLE_LEAD_CALLER, ...input }, async () => {
+        calls += 1;
+        return jsonResponse(202);
+      });
+      assert.equal(calls, 0);
+      assert.deepEqual(result, { ok: false, kind: 'validation', message, fields: [field] });
+    });
+  }
+
+  it('compares bytes, not characters', async () => {
+    // 4000 characters but 12,000 UTF-8 bytes, against 5000 one-byte characters.
+    const result = await submitLead(
+      { ...SAMPLE_LEAD_CALLER, message: '\u6F22'.repeat(4000), product: 'x'.repeat(5000) },
+      async () => jsonResponse(202),
+    );
+    assert.equal(result.ok, false);
+    if (!result.ok) {
+      assert.deepEqual(result.fields, ['message']);
+    }
+  });
+
+  it('never shortens an identifier, so a wrong one cannot turn into a valid one', () => {
+    const submissionId = `${SAMPLE_LEAD_CALLER.submissionId}-2`;
+    const body = buildLeadRequest({ ...SAMPLE_LEAD_CALLER, submissionId });
+    assert.equal(body.submissionId, submissionId);
+  });
 });
 
 function reply(status: number, body: unknown, headers: Record<string, string> = {}): typeof fetch {

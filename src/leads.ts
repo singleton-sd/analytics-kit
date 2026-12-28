@@ -149,6 +149,8 @@ function validationMessage(fields: string[]): string {
   return `Please check: ${labels.join(', ')}.`;
 }
 
+const SHORTEN_MESSAGE = 'Please shorten the message and try again.';
+
 const HTTP_DATE = /^[a-z]{3}, \d{2} [a-z]{3} \d{4} \d{2}:\d{2}:\d{2} GMT$/i;
 
 function parseRetryAfter(value: string | null | undefined): number | undefined {
@@ -203,7 +205,7 @@ function describeHttpError(status: number, data: unknown): LeadSubmitFailure {
     return {
       ok: false,
       kind: 'validation',
-      message: 'Please shorten the message and try again.',
+      message: SHORTEN_MESSAGE,
       fields: ['message'],
     };
   }
@@ -287,8 +289,34 @@ function abortAfter(ms: number): { signal: AbortSignal; dispose: () => void } {
   };
 }
 
+function jsonBytes(value: unknown): number {
+  return new TextEncoder().encode(JSON.stringify(value)).length;
+}
+
 export function leadRequestBytes(body: LeadRequestBody): number {
-  return new TextEncoder().encode(JSON.stringify(body)).length;
+  return jsonBytes(body);
+}
+
+/**
+ * `sourceSite`, `submissionId` and `product` have no length cap: intake matches them exactly
+ * (an allowlist or a UUID), so a shortened value would be wrong or name another submission.
+ */
+function oversizedBodyFailure(body: LeadRequestBody): LeadSubmitFailure {
+  let largest = 'message';
+  let largestBytes = 0;
+  for (const [field, value] of Object.entries(body)) {
+    const bytes = jsonBytes(value);
+    if (bytes > largestBytes) {
+      largest = field;
+      largestBytes = bytes;
+    }
+  }
+  return {
+    ok: false,
+    kind: 'validation',
+    message: largest === 'message' ? SHORTEN_MESSAGE : validationMessage([largest]),
+    fields: [largest],
+  };
 }
 
 export function buildLeadRequest(input: LeadInput, options?: AttributionOptions): LeadRequestBody {
@@ -325,12 +353,7 @@ export async function submitLead(
 ): Promise<LeadSubmitResult> {
   const body = buildLeadRequest(input, options);
   if (leadRequestBytes(body) > LEAD_BODY_MAX_BYTES) {
-    return {
-      ok: false,
-      kind: 'validation',
-      message: 'Please shorten the message and try again.',
-      fields: ['message'],
-    };
+    return oversizedBodyFailure(body);
   }
 
   const report = (kind: FaroFailureKind, status: number): void => {
@@ -339,8 +362,9 @@ export async function submitLead(
     }
   };
 
-  const timeout = abortAfter(FETCH_TIMEOUT_MS);
+  let timeout: ReturnType<typeof abortAfter> | undefined;
   try {
+    timeout = abortAfter(FETCH_TIMEOUT_MS);
     const response = await fetchImpl(LEAD_INTAKE_URL, {
       method: 'POST',
       headers: {
@@ -374,19 +398,21 @@ export async function submitLead(
     report(mapStatusToKind(response.status, failure.code), response.status);
     return failure;
   } catch (err) {
-    const mapped = mapFetchErrorToFailure(err, { timedOut: timeout.signal.aborted });
+    const mapped = mapFetchErrorToFailure(err, { timedOut: timeout?.signal.aborted === true });
     if (mapped) {
       report(mapped.kind, mapped.status);
     }
     return {
       ok: false,
       kind: 'unavailable',
-      message: isAbortError(err)
-        ? 'Lead intake is temporarily unavailable. Please try again later.'
-        : 'We could not reach the server. Check your connection and try again.',
+      // Without a timeout nothing was sent, so the connection is not to blame.
+      message:
+        !timeout || isAbortError(err)
+          ? 'Lead intake is temporarily unavailable. Please try again later.'
+          : 'We could not reach the server. Check your connection and try again.',
       fields: [],
     };
   } finally {
-    timeout.dispose();
+    timeout?.dispose();
   }
 }
