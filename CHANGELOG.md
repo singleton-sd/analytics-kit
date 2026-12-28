@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.4.3](https://github.com/singleton-sd/analytics-kit/compare/0.4.2...0.4.3) (2026-12-28)
+
+### Bug Fixes
+
+* do not report a cancelled 403 and mask dotted tokens in endpoints ([09a7f81](https://github.com/singleton-sd/analytics-kit/commit/09a7f8110ba89d2d705f2c25a567a544e353a443))
+* report a non-JSON 403 after an abort and keep dotted route names ([0f364dd](https://github.com/singleton-sd/analytics-kit/commit/0f364dd158d49a89afdf0dd487dc52853af9b0fd))
+* report Faro failures without delay and without losing events ([554924e](https://github.com/singleton-sd/analytics-kit/commit/554924e6c0d31ecd4bf94cf4469038424635bd6d))
+
 ## [0.4.2](https://github.com/singleton-sd/analytics-kit/compare/0.4.1...0.4.2) (2026-12-28)
 
 ### Bug Fixes
