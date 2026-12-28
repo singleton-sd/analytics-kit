@@ -290,10 +290,7 @@ export function reportApiCallFailed(
       return;
     }
     const flowName = presentText(flow);
-    if (flowName !== undefined) {
-      if (!isValidFlow(flowName)) {
-        return;
-      }
+    if (flowName !== undefined && isValidFlow(flowName)) {
       enqueue(`${flowName}_failed`, {
         kind: String(kind),
         page: resolvePage(page),
@@ -312,10 +309,13 @@ export function reportFlowFailed(flow: string, input: FaroFailureInput): void {
     if (!stored?.enabled) {
       return;
     }
-    if (typeof flow !== 'string' || !isValidFlow(flow)) {
+    const flowName = presentText(flow);
+    if (flowName === undefined || !isValidFlow(flowName)) {
+      // No endpoint is known here, so it is '/'.
+      enqueue('api_call_failed', apiCallAttributes(input.kind, input.status, '/', input.page));
       return;
     }
-    enqueue(`${flow}_failed`, flowAttributes(input));
+    enqueue(`${flowName}_failed`, flowAttributes(input));
   } catch {
     // never throw
   }

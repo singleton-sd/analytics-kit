@@ -105,6 +105,43 @@ describe('sanitiseEndpointTemplate', () => {
     assert.equal(sanitiseEndpointTemplate('/v1/users/a%40example.com'), '/v1/users/:id');
   });
 
+  it('replaces emails that were encoded more than once', () => {
+    assert.equal(sanitiseEndpointTemplate('/v1/users/a%2540example.com'), '/v1/users/:id');
+    assert.equal(sanitiseEndpointTemplate('/v1/users/a%252540example.com/x'), '/v1/users/:id/x');
+  });
+
+  it('drops path parameters after a semicolon', () => {
+    assert.equal(sanitiseEndpointTemplate('/v1/leads;jsessionid=abc/list'), '/v1/leads/list');
+    assert.equal(sanitiseEndpointTemplate('/v1/leads%3Bjsessionid=abc'), '/v1/leads');
+    assert.equal(sanitiseEndpointTemplate('/v1/users/:id;jsessionid=abc'), '/v1/users/:id');
+    assert.equal(sanitiseEndpointTemplate('/v1/users/123456;v=1'), '/v1/users/:id');
+  });
+
+  it('replaces the whole segment when an email follows a semicolon', () => {
+    assert.equal(sanitiseEndpointTemplate('/v1/users/jane.doe;jane@example.com'), '/v1/users/:id');
+    assert.equal(sanitiseEndpointTemplate('/v1/users/jane%3Bjane%40example.com'), '/v1/users/:id');
+  });
+
+  it('replaces tokens with dots or padding, and encoded ids', () => {
+    for (const token of [
+      'eyJhbGciOiJub25lIn0.eyJzdWIiOiJ4In0.abc123',
+      'dGVzdHRlc3R0ZXN0dGVzdDEyMw==',
+      '%31%32%33456',
+    ]) {
+      assert.equal(sanitiseEndpointTemplate(`/v1/verify/${token}`), '/v1/verify/:id');
+    }
+  });
+
+  it('keeps hyphenated, long and dotted route names', () => {
+    for (const route of [
+      '/v1/password-reset-confirmation/organisationpreferences',
+      '/example.v1.UserService/GetUser',
+      '/v1/openid-configuration.v2.json',
+    ]) {
+      assert.equal(sanitiseEndpointTemplate(route), route);
+    }
+  });
+
   it('keeps :param and {param} placeholders', () => {
     assert.equal(sanitiseEndpointTemplate('/v1/users/:id/orders'), '/v1/users/:id/orders');
     assert.equal(sanitiseEndpointTemplate('/v1/users/{id}/orders'), '/v1/users/{id}/orders');

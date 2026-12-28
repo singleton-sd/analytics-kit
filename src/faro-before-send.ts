@@ -22,7 +22,8 @@ export function faroBeforeSend<T>(item: T): T {
   }
   try {
     const parsed = new URL(url);
-    page.url = `${parsed.origin}${parsed.pathname}`;
+    const isWeb = parsed.protocol === 'http:' || parsed.protocol === 'https:';
+    page.url = isWeb ? `${parsed.origin}${parsed.pathname}` : '';
   } catch {
     page.url = '';
   }

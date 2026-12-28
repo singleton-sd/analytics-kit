@@ -187,7 +187,7 @@ surface never throws.
 
 ### Event contract
 
-One event per failed attempt. If a dedicated flow name is given, emit only
+One event per failed attempt. If a valid flow name is given, emit only
 `<flow>_failed` `{kind, page, status}` and suppress `api_call_failed`. Otherwise
 emit `api_call_failed` `{kind, page, status, endpoint}`.
 
@@ -219,7 +219,8 @@ reportFormSubmitFailed('contact', { kind: 'validation', page: 'example-form', st
 - `endpoint` is a route template only (see `sanitiseEndpointTemplate`).
 - Attribute objects are built from scratch. Extra caller keys never leak.
 - `flow` must match `/^[a-z][a-z0-9_]{0,62}$/` and must not already end in
-  `_failed`; an invalid flow is dropped silently.
+  `_failed`. With an invalid flow the failure is sent as `api_call_failed`
+  instead (`endpoint` is `/` when it came from `reportFlowFailed`).
 - Retries are separate attempts. Client-side validation that never sent a
   request must not report.
 
@@ -277,11 +278,21 @@ await fetchWithFailureReporting(url, init, {
 
 The wrapper returns the original `Response` or rethrows the original rejection.
 Without `flow` it reports `api_call_failed` once per failed attempt. With `flow`
-it reports `<flow>_failed` instead. 2xx (including 202) and opaque responses
-report nothing. For HTTP 403 it clones the body to read `error` and does not
-consume the caller's response.
+it reports `<flow>_failed` instead. 2xx (including 202), 3xx (including 304) and
+opaque responses report nothing. For HTTP 403 it clones the body to read `error`
+and does not consume the caller's response. It returns the 403 without waiting
+for that body, and reports it as `server` if the body takes longer than 3 seconds. The event can
+be lost if the page is left, and is not sent if the caller aborts, before the body
+arrives. Rely on `page` for these events: the page URL that the SDK adds is the one
+at the time of sending.
 
 ### Endpoint sanitiser
+
+Always pass a route template such as `/v1/users/:id`, never the real path. The
+sanitiser is a safety net: it cannot tell a name or a token made only of letters
+(`john-smith`, a long lowercase token) from a route name, and keeps it. It also
+keeps phone numbers with a `+`, short mixed ids, tokens with dots other than a JWT,
+ids that were encoded twice, and what follows an encoded `/`, `?` or `#`.
 
 ```ts
 sanitiseEndpointTemplate(
@@ -292,8 +303,9 @@ sanitiseEndpointTemplate(
 
 Origin, userinfo, query, and fragment are dropped. `:param` and `{param}`
 placeholders are kept. Segments that look like ids (digits, UUID, long hex,
-base64url-ish, or containing `@`) become `:id`. Output is clipped to 100
-characters. Unparseable input becomes `'/'`.
+base64url-ish, or a JWT) become `:id`, and so do segments containing `@`, even
+when it was encoded several times. Path parameters (`;jsessionid=…`) are dropped.
+Output is clipped to 100 characters. Unparseable input becomes `'/'`.
 
 ### Environment
 
