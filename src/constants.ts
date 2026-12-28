@@ -24,6 +24,10 @@ export const LEAD_CONSENT_TEXT_VERSION_MAX = 64;
 export const LEAD_TURNSTILE_TOKEN_MAX = 4096;
 export const LEAD_WEBSITE_MAX = 500;
 
+/**
+ * Matched without case, separators and a trailing `[]` or `[0]`: `first_name` also covers
+ * `firstName` and `first-name`, and `email` covers `e-mail` and `email[]`.
+ */
 export const PII_QUERY_PARAM_STRIP_LIST = [
   'email',
   'e',
@@ -51,6 +55,10 @@ export const PII_QUERY_PARAM_STRIP_LIST = [
   'last_name',
   'fname',
   'lname',
+  'user_email',
+  'phone_number',
+  'full_name',
+  'username',
 ] as const;
 
 export type PiiQueryParamName = (typeof PII_QUERY_PARAM_STRIP_LIST)[number];

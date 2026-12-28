@@ -142,6 +142,69 @@ describe('attribution capture/get', () => {
     assert.equal(record?.capturedAt, SAMPLE_CAPTURED_AT);
   });
 
+  it('writes the cleaned record back to storage on get', () => {
+    const now = new Date(SAMPLE_CAPTURED_AT);
+    const storage = memoryStorage({
+      [ATTRIBUTION_STORAGE_KEY]: JSON.stringify({
+        v: 1,
+        capturedAt: SAMPLE_CAPTURED_AT,
+        landingPage: 'https://user:secret@www.example.com/?utm_source=n&user_email=alex',
+        referrer: 'https://user:secret@www.example.org/from?email=alex#x',
+      }),
+    });
+    const record = get({ storage, now });
+    const raw = storage.getItem(ATTRIBUTION_STORAGE_KEY);
+    assert.ok(raw);
+    assert.deepEqual(JSON.parse(raw), {
+      v: 1,
+      capturedAt: SAMPLE_CAPTURED_AT,
+      landingPage: 'https://www.example.com/?utm_source=n',
+      referrer: 'https://www.example.org/from',
+    });
+    assert.deepEqual(JSON.parse(raw), record);
+  });
+
+  it('does not write on get when the stored record is already clean', () => {
+    let writes = 0;
+    const inner = memoryStorage();
+    const storage = {
+      ...inner,
+      setItem(key: string, value: string): void {
+        writes += 1;
+        inner.setItem(key, value);
+      },
+    };
+    const options = {
+      storage,
+      now: new Date(SAMPLE_CAPTURED_AT),
+      href: SAMPLE_FIRST_TOUCH_HREF,
+      referrer: SAMPLE_DOCUMENT_REFERRER,
+    };
+    capture(options);
+    assert.equal(writes, 1);
+    assert.deepEqual(get(options), SAMPLE_STORED_ATTRIBUTION);
+    assert.equal(writes, 1);
+  });
+
+  it('returns the cleaned record when writing it back throws', () => {
+    const stored = JSON.stringify({
+      v: 1,
+      capturedAt: SAMPLE_CAPTURED_AT,
+      landingPage: 'https://www.example.com/?email=alex',
+    });
+    const storage = {
+      getItem: (): string => stored,
+      setItem(): void {
+        throw new Error('quota');
+      },
+      removeItem: (): void => undefined,
+    };
+    assert.equal(
+      get({ storage, now: new Date(SAMPLE_CAPTURED_AT) })?.landingPage,
+      'https://www.example.com/',
+    );
+  });
+
   it('heals a stored utmSource that ends on a lone high surrogate', () => {
     const now = new Date(SAMPLE_CAPTURED_AT);
     const poisoned = `${'n'.repeat(UTM_FIELD_MAX - 1)}\uD83D`;

@@ -179,6 +179,13 @@ function parseRecord(raw: string): AttributionRecord | null {
         }
         continue;
       }
+      if (key === 'referrer') {
+        const referrer = sanitiseReferrer(value);
+        if (referrer) {
+          fields[key] = referrer;
+        }
+        continue;
+      }
       const clipped = clip(value, fieldMax(key));
       if (clipped) {
         fields[key] = clipped;
@@ -249,6 +256,10 @@ export function get(options?: AttributionOptions): AttributionRecord | null {
   if (isExpired(record, now)) {
     removeStored(storage);
     return null;
+  }
+  const cleaned = JSON.stringify(record);
+  if (cleaned !== raw) {
+    writeStored(storage, cleaned);
   }
   return record;
 }
