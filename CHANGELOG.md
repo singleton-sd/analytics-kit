@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.4.1](https://github.com/singleton-sd/analytics-kit/compare/0.4.0...0.4.1) (2026-12-28)
+
+### Bug Fixes
+
+* name the oversized lead field and keep timeout errors inside submitLead ([c380fb6](https://github.com/singleton-sd/analytics-kit/commit/c380fb6ecfcd840e9feed0e0769140cefd9e0e04))
+
 ## [0.4.0](https://github.com/singleton-sd/analytics-kit/compare/0.3.5...0.4.0) (2026-12-22)
 
 ### Features
