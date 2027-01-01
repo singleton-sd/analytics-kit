@@ -1,5 +1,7 @@
 # Changelog
 
+## [0.4.6](https://github.com/singleton-sd/analytics-kit/compare/0.4.5...0.4.6) (2027-01-01)
+
 ## [0.4.5](https://github.com/singleton-sd/analytics-kit/compare/0.4.4...0.4.5) (2026-12-31)
 
 ## [0.4.4](https://github.com/singleton-sd/analytics-kit/compare/0.4.3...0.4.4) (2026-12-30)
